@@ -2,6 +2,7 @@
 const API_BASE = API_BASE_URL;
 let databaseConnected = false;
 let projects = [];
+let clientRecords = [];
 
 const createdProjectsStorageKey = 'smart-construction-hub-created-projects';
 const projectContactsStorageKey = 'smart-construction-hub-project-contacts';
@@ -15,6 +16,7 @@ let activeEstimatePdfUrl = '';
 let projectWorkers = [];
 let payments = [];
 let dashboardWorkerPayments = [];
+let dashboardMetrics = { totalOutstanding: 0, paymentsThisMonth: 0, materialsInInventory: 0 };
 const builtInProjectIds = new Set(projects.map(project => project.id));
 
 async function apiRequest(path, options = {}) {
@@ -24,7 +26,14 @@ async function apiRequest(path, options = {}) {
   });
   if (!response.ok) {
     const detail = await response.text();
-    throw new Error(detail || `API request failed (${response.status})`);
+    let message = detail || `API request failed (${response.status})`;
+    try {
+      const problem = JSON.parse(detail);
+      message = problem.message || problem.detail || problem.title || message;
+    } catch (error) {
+      if (!(error instanceof SyntaxError)) throw error;
+    }
+    throw new Error(message);
   }
   return response.status === 204 ? null : response.json();
 }
@@ -76,6 +85,7 @@ window.openReceiptCopy = openReceiptCopy;
 
 async function loadProjectsFromDatabase() {
   const records = await apiRequest('/projects');
+  clientRecords = await apiRequest('/clients');
   const databaseStatus = document.getElementById('database-status');
   if (databaseStatus) {
     databaseStatus.querySelector('strong').textContent = 'Database connected';
@@ -123,6 +133,7 @@ async function loadProjectsFromDatabase() {
   }));
   const savedReceiptIds = new Set(payments.map(payment => String(payment.receiptNumber || payment.id)));
   payments.push(...legacyPayments.filter(payment => !savedReceiptIds.has(String(payment.receiptNumber || payment.id))));
+  dashboardMetrics = await apiRequest('/dashboard');
   databaseConnected = true;
 }
 
@@ -151,8 +162,48 @@ try {
 
 let activeView = 'overview';
 let projectCreationClientName = '';
+let projectBeingEdited = null;
 const content = document.getElementById('app-content');
 let dashboardClockTimer = null;
+
+function openProjectForm(project = null, clientName = '') {
+  const form = document.getElementById('project-form');
+  projectBeingEdited = project;
+  projectCreationClientName = clientName;
+  form.reset();
+  form.elements.client.readOnly = Boolean(project);
+  form.elements.clientPhone.readOnly = Boolean(project);
+  form.elements.whatsapp.readOnly = Boolean(project);
+  form.elements.clientEmail.readOnly = Boolean(project);
+  form.elements.startDate.required = !project;
+  form.elements.endDate.required = !project;
+  form.elements.type.required = false;
+  document.getElementById('custom-work-type-field').hidden = true;
+  document.querySelector('[data-project-status-field]').hidden = !project;
+  document.getElementById('modal-title').textContent = project ? 'Edit project' : 'Add project';
+  form.querySelector('[type="submit"]').innerHTML = project ? 'Save changes <span>→</span>' : 'Create project <span>→</span>';
+  if (project) {
+    form.elements.name.value = project.name;
+    form.elements.client.value = project.client;
+    form.elements.clientPhone.value = project.clientPhone || '';
+    form.elements.whatsapp.value = project.whatsapp || '';
+    form.elements.clientEmail.value = project.clientEmail || '';
+    form.elements.amount.value = project.amount;
+    form.elements.location.value = project.location;
+    form.elements.startDate.value = String(project.startDate || '').slice(0, 10);
+    form.elements.endDate.value = String(project.expectedCompletionDate || '').slice(0, 10);
+    form.elements.status.value = project.status;
+    const typeOptions = [...form.elements.typeChoice.options].map(option => option.value);
+    form.elements.typeChoice.value = typeOptions.includes(project.type) ? project.type : 'Other';
+    if (form.elements.typeChoice.value === 'Other') {
+      document.getElementById('custom-work-type-field').hidden = false;
+      form.elements.type.value = project.type;
+      form.elements.type.required = true;
+    }
+  }
+  document.getElementById('modal-backdrop').hidden = false;
+  form.elements.name.focus();
+}
 
 function getCurrentUserName() {
   const configuredName = window.SCH_CURRENT_USER?.displayName || window.SCH_CURRENT_USER?.name;
@@ -224,6 +275,7 @@ try {
 const recentActivities = [];
 
 function renderActivityList() {
+  if (!recentActivities.length) return '<div class="empty-state">No recent activity yet.</div>';
   return `<div class="activity-list">${recentActivities.map(activity => `
     <div class="activity${allActivityRead ? ' is-read' : ''}" aria-label="${allActivityRead ? 'Read' : 'Unread'} activity: ${activity.title}">
       <div class="activity-icon ${activity.iconClass || ''}">${activity.icon}</div>
@@ -421,6 +473,31 @@ async function getEstimatePdf(id) {
     request.onerror = () => {
       database.close();
       reject(request.error || new Error('Estimate PDF could not be opened.'));
+    };
+  });
+}
+
+async function deleteEstimatePdfsForProject(projectId) {
+  const database = await openEstimatePdfDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = database.transaction(estimatePdfStoreName, 'readwrite');
+    const store = transaction.objectStore(estimatePdfStoreName);
+    const request = store.getAll();
+    request.onsuccess = () => {
+      request.result.filter(documentRecord => documentRecord.projectId === projectId)
+        .forEach(documentRecord => store.delete(documentRecord.id));
+    };
+    transaction.oncomplete = () => {
+      database.close();
+      resolve();
+    };
+    transaction.onerror = () => {
+      database.close();
+      reject(transaction.error || new Error('Project estimate PDFs could not be removed from this browser.'));
+    };
+    transaction.onabort = () => {
+      database.close();
+      reject(transaction.error || new Error('Project estimate PDF removal was canceled.'));
     };
   });
 }
@@ -667,15 +744,6 @@ function renderProjectRows(items) {
 
 function overview() {
   if (dashboardClockTimer) clearInterval(dashboardClockTimer);
-  const outstanding = projects.reduce((sum, project) =>
-    sum + Math.max(0, (Number(project.amount) || 0) - (Number(project.paid) || 0)), 0);
-  const now = new Date();
-  const paymentsThisMonth = (Array.isArray(payments) ? payments : []).reduce((sum, payment) => {
-    const date = new Date(payment.paymentDate);
-    return sum + (date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear()
-      ? Number(payment.amount) || 0
-      : 0);
-  }, 0);
   content.innerHTML = `
     <div class="page-heading">
       <div>
@@ -687,10 +755,10 @@ function overview() {
     </div>
     <div class="dashboard-grid">
       <div class="metric"><div class="metric-label">Active projects <span class="metric-icon">></span></div><strong>${projects.filter(project => project.status !== 'Complete').length}</strong><div class="metric-foot">Projects in progress</div></div>
-      <div class="metric metric-orange"><div class="metric-label">Total outstanding <span class="metric-icon">o</span></div><strong>${money(outstanding)}</strong><div class="metric-foot">Across open projects</div></div>
-      <div class="metric metric-yellow"><div class="metric-label">Payments this month <span class="metric-icon">$</span></div><strong>${money(paymentsThisMonth)}</strong><div class="metric-foot">Client payments received</div></div>
+      <div class="metric metric-orange"><div class="metric-label">Total outstanding <span class="metric-icon">o</span></div><strong>${money(Number(dashboardMetrics.totalOutstanding) || 0)}</strong><div class="metric-foot">Across open projects</div></div>
+      <div class="metric metric-yellow"><div class="metric-label">Payments this month <span class="metric-icon">$</span></div><strong>${money(Number(dashboardMetrics.paymentsThisMonth) || 0)}</strong><div class="metric-foot">Client payments received</div></div>
       <div class="metric"><div class="metric-label">Main balance</div><strong data-main-balance>${money(Number(window.companyBalance?.amount) || 0)}</strong><div class="metric-foot">Client receipts less worker payments</div></div>
-      <div class="metric"><div class="metric-label">Inventory items <span class="metric-icon">*</span></div><strong>0</strong><div class="metric-foot">No inventory items recorded</div></div>
+      <div class="metric"><div class="metric-label">Inventory items <span class="metric-icon">*</span></div><strong>${Number(dashboardMetrics.materialsInInventory) || 0}</strong><div class="metric-foot">Items currently in inventory</div></div>
     </div>
     <div class="lower-grid">
       <section class="panel">
@@ -745,18 +813,25 @@ function getClientProjects(clientName) {
 }
 
 function renderClientCards() {
-  const clients = [...new Map(projects.map(project => [project.client.trim().toLocaleLowerCase(), project.client.trim()])).values()];
-  if (!clients.length) return '<section class="panel empty-state"><strong>No clients recorded yet.</strong><p>Add a project to create a connected client record.</p></section>';
+  const clients = new Map();
+  clientRecords.forEach(client => {
+    if (client.fullName) clients.set(client.fullName.trim().toLocaleLowerCase(), client.fullName.trim());
+  });
+  projects.forEach(project => {
+    if (project.client) clients.set(project.client.trim().toLocaleLowerCase(), project.client.trim());
+  });
+  if (!clients.size) return '<section class="panel empty-state"><strong>No clients recorded yet.</strong><p>Add a project to create a connected client record.</p></section>';
 
-  return `<div class="cards-grid">${clients.map(clientName => {
+  return `<div class="cards-grid">${[...clients.values()].map(clientName => {
     const clientProjects = getClientProjects(clientName);
-    const client = clientProjects.find(project => project.clientPhone || project.whatsapp || project.clientEmail) || clientProjects[0];
+    const clientRecord = clientRecords.find(item => item.fullName?.trim().toLocaleLowerCase() === clientName.toLocaleLowerCase());
+    const client = clientProjects.find(project => project.clientPhone || project.whatsapp || project.clientEmail) || clientProjects[0] || {};
     const locations = [...new Set(clientProjects.map(project => project.location).filter(Boolean))];
     const initials = clientName.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
-    const contact = client.whatsapp || client.clientPhone || client.clientEmail || 'Contact details not recorded';
+    const contact = client.whatsapp || client.clientPhone || client.clientEmail || clientRecord?.phoneNumber || clientRecord?.email || 'Contact details not recorded';
     const totalValue = clientProjects.reduce((sum, project) => sum + (Number(project.amount) || 0), 0);
 
-    return `<article class="client-card client-card-interactive"><button class="client-card-open" type="button" data-client-name="${escapeReportHtml(clientName)}"><span class="avatar avatar-dark">${escapeReportHtml(initials)}</span><h3>${escapeReportHtml(clientName)}</h3><p>${escapeReportHtml(locations.join('  -  ') || 'Location not recorded')}</p><p>${escapeReportHtml(contact)}</p><div class="client-project"><strong>${clientProjects.length} ${clientProjects.length === 1 ? 'project' : 'projects'}</strong><span> -  ${money(totalValue)} total value</span></div><span class="client-open-hint">View client details -></span></button></article>`;
+    return `<article class="client-card client-card-interactive"><button class="client-card-open" type="button" data-client-name="${escapeReportHtml(clientName)}"><span class="avatar avatar-dark">${escapeReportHtml(initials)}</span><h3>${escapeReportHtml(clientName)}</h3><p>${escapeReportHtml(locations.join('  -  ') || clientRecord?.propertyLocation || 'Location not recorded')}</p><p>${escapeReportHtml(contact)}</p><div class="client-project"><strong>${clientProjects.length} ${clientProjects.length === 1 ? 'project' : 'projects'}</strong><span> -  ${money(totalValue)} total value</span></div><span class="client-open-hint">View client details -></span></button><div class="record-actions"><button class="text-button" type="button" data-edit-client="${escapeReportHtml(clientRecord?.id || '')}" data-client-name="${escapeReportHtml(clientName)}" data-client-phone="${escapeReportHtml(client.clientPhone || client.whatsapp || clientRecord?.phoneNumber || '')}" data-client-whatsapp="${escapeReportHtml(client.whatsapp || '')}" data-client-email="${escapeReportHtml(client.clientEmail || clientRecord?.email || '')}" data-client-location="${escapeReportHtml(client.location || clientRecord?.propertyLocation || '')}">Edit</button><button class="text-button" type="button" data-delete-client="${escapeReportHtml(clientRecord?.id || '')}" data-client-name="${escapeReportHtml(clientName)}">Delete</button></div></article>`;
   }).join('')}</div>`;
 }
 
@@ -771,18 +846,21 @@ function clientsView() {
 
 function openClientDetail(clientName) {
   const clientProjects = getClientProjects(clientName);
-  if (!clientProjects.length) {
+  const clientRecord = clientRecords.find(item => item.fullName?.trim().toLocaleLowerCase() === clientName.trim().toLocaleLowerCase());
+  if (!clientProjects.length && !clientRecord) {
     window.alert('No projects are linked to this client.');
     setView('clients');
     return;
   }
 
-  const client = clientProjects.find(project => project.clientPhone || project.whatsapp || project.clientEmail) || clientProjects[0];
-  const clientId = client.clientId || client.databaseClientId || '';
+  const client = clientProjects.find(project => project.clientPhone || project.whatsapp || project.clientEmail) || clientProjects[0] || {};
+  const clientId = clientRecord?.id || client.clientId || client.databaseClientId || '';
   const locations = [...new Set(clientProjects.map(project => project.location).filter(Boolean))];
+  const location = locations.join('  -  ') || clientRecord?.propertyLocation || clientRecord?.address || 'Location not recorded';
   const initials = clientName.split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
-  const phone = client.clientPhone || client.whatsapp || '';
-  const whatsappNumber = (client.whatsapp || client.clientPhone || '').replace(/\D/g, '');
+  const phone = client.clientPhone || client.whatsapp || clientRecord?.phoneNumber || '';
+  const email = client.clientEmail || clientRecord?.email || '';
+  const whatsappNumber = (client.whatsapp || client.clientPhone || clientRecord?.phoneNumber || '').replace(/\D/g, '');
   const totalValue = clientProjects.reduce((sum, project) => sum + (Number(project.amount) || 0), 0);
   const outstanding = clientProjects.reduce((sum, project) => sum + Math.max(0, (Number(project.amount) || 0) - (Number(project.paid) || 0)), 0);
   const projectWithBalance = clientProjects
@@ -804,11 +882,12 @@ function openClientDetail(clientName) {
       <section class="panel client-contact-panel">
         <div class="avatar avatar-dark">${escapeReportHtml(initials)}</div>
         <h2>${escapeReportHtml(clientName)}</h2>
-        <p>${escapeReportHtml(locations.join('  -  ') || 'Location not recorded')}</p>
+        <p>${escapeReportHtml(location)}</p>
         <p>${escapeReportHtml(phone || 'Phone not recorded')}</p>
-        <p>${escapeReportHtml(client.clientEmail || 'Email not recorded')}</p>
+        <p>${escapeReportHtml(email || 'Email not recorded')}</p>
         <div class="client-contact-actions">
-          <button class="button button-ghost" type="button" data-edit-client="${escapeReportHtml(clientId || '')}" data-client-name="${escapeReportHtml(clientName)}" data-client-phone="${escapeReportHtml(phone)}" data-client-whatsapp="${escapeReportHtml(client.whatsapp || '')}" data-client-email="${escapeReportHtml(client.clientEmail || '')}" data-client-location="${escapeReportHtml(clientProjects[0].location || '')}">Edit client details</button>
+          <button class="button button-ghost" type="button" data-edit-client="${escapeReportHtml(clientId || '')}" data-client-name="${escapeReportHtml(clientName)}" data-client-phone="${escapeReportHtml(phone)}" data-client-whatsapp="${escapeReportHtml(client.whatsapp || '')}" data-client-email="${escapeReportHtml(email)}" data-client-location="${escapeReportHtml(clientProjects[0]?.location || clientRecord?.propertyLocation || '')}">Edit client details</button>
+          <button class="button button-ghost" type="button" data-delete-client="${escapeReportHtml(clientId || '')}" data-client-name="${escapeReportHtml(clientName)}">Delete client</button>
           ${phone ? `<a class="button button-ghost" href="tel:${escapeReportHtml(phone.replace(/[^\d+]/g, ''))}">Call client</a>` : ''}
           ${whatsappNumber ? `<a class="button button-primary" target="_blank" rel="noopener" href="https://wa.me/${escapeReportHtml(whatsappNumber)}">WhatsApp</a>` : ''}
         </div>
@@ -816,7 +895,7 @@ function openClientDetail(clientName) {
       <section class="panel client-projects-panel">
         <div class="panel-header"><div><h2>Projects for ${escapeReportHtml(clientName)}</h2><p>${clientProjects.length} linked ${clientProjects.length === 1 ? 'project' : 'projects'}</p></div><button class="button button-primary" type="button" data-client-add-project="${escapeReportHtml(clientName)}">+ Add new project</button></div>
         <div class="client-summary-metrics"><div><span>Total contract value</span><strong>${money(totalValue)}</strong></div><div><span>Outstanding balance</span><strong>${money(outstanding)}</strong>${projectWithBalance ? `<button class="button button-primary" type="button" data-record-payment="${escapeReportHtml(projectWithBalance.id)}">Record payment</button>` : ''}</div><div><span>Active projects</span><strong>${clientProjects.filter(project => project.status !== 'Complete').length}</strong></div></div>
-        <div class="client-project-list">${projectRows}</div>
+        <div class="client-project-list">${projectRows || '<div class="empty-state">No projects are linked to this client.</div>'}</div>
       </section>
     </div>
   `;
@@ -906,8 +985,9 @@ document.getElementById('record-edit-form').addEventListener('submit', async eve
     const oldName = record.name;
     const linkedProjects = getClientProjects(oldName);
     const clientId = Number(record.id) || linkedProjects.find(project => project.clientId)?.clientId;
+    let updatedClientRecord = clientRecords.find(item => Number(item.id) === clientId);
     if (databaseConnected && clientId) {
-      await apiRequest(`/clients/${clientId}`, { method: 'PUT', body: JSON.stringify({ fullName: data.fullName.trim(), phoneNumber: data.phone.trim() || null, email: data.email.trim() || null, propertyLocation: data.location.trim() || null }) });
+      updatedClientRecord = await apiRequest(`/clients/${clientId}`, { method: 'PUT', body: JSON.stringify({ fullName: data.fullName.trim(), phoneNumber: data.phone.trim() || null, email: data.email.trim() || null, propertyLocation: data.location.trim() || null }) });
     }
     linkedProjects.forEach(project => {
       project.client = data.fullName.trim();
@@ -916,6 +996,9 @@ document.getElementById('record-edit-form').addEventListener('submit', async eve
       project.clientEmail = data.email.trim();
       project.location = data.location.trim() || project.location;
     });
+    if (updatedClientRecord) {
+      clientRecords = [...clientRecords.filter(item => Number(item.id) !== clientId), updatedClientRecord];
+    }
     persistProjectContacts();
     const savedClientEdits = Object.fromEntries(projects.map(project => [project.id, {
       client: project.client, clientPhone: project.clientPhone || '', whatsapp: project.whatsapp || '', clientEmail: project.clientEmail || ''
@@ -979,7 +1062,7 @@ function openProject(id) {
     : '';
 
   content.innerHTML = `
-    <div class="view-title"><div><div class="eyebrow">${project.id}  -  ${project.type.toUpperCase()}</div><h1>${project.name}</h1><p>${project.location}  -  Client: ${project.client}</p></div><button class="button button-ghost" data-view-link="projects"><- Back to projects</button></div>
+    <div class="view-title"><div><div class="eyebrow">${project.id}  -  ${escapeReportHtml(project.type.toUpperCase())}</div><h1>${escapeReportHtml(project.name)}</h1><p>${escapeReportHtml(project.location)}  -  Client: ${escapeReportHtml(project.client)}</p></div><div class="project-actions"><button class="button button-ghost" type="button" data-edit-project="${escapeReportHtml(project.id)}">Edit project</button><button class="button button-ghost" type="button" data-delete-project="${escapeReportHtml(project.id)}">Delete project</button><button class="button button-ghost" data-view-link="projects"><- Back to projects</button></div></div>
     <div class="dashboard-grid"><div class="metric"><div class="metric-label">Contract value</div><strong>${money(project.amount)}</strong><div class="metric-foot">Approved contract</div></div><div class="metric metric-orange">${remainingBalance > 0 ? `<button class="balance-payment-trigger" type="button" data-record-payment="${escapeReportHtml(project.id)}" aria-label="Record payment for ${escapeReportHtml(project.name)}, balance ${escapeReportHtml(money(remainingBalance))}"><span class="metric-label">Balance due</span><strong>${money(remainingBalance)}</strong><span class="metric-foot">Click to record a client payment</span></button>` : `<div class="metric-label">Balance due</div><strong>${money(0)}</strong><div class="metric-foot">Project paid in full</div>`}</div><div class="metric"><button class="metric-progress-trigger project-construction-card" type="button" aria-expanded="false" aria-controls="project-progress-stack"><span class="metric-label">Construction progress</span><strong data-project-progress>${project.progress}%</strong><span class="project-construction-report-meta">${latestProgressReport ? `Latest report${latestProgressReport.reportNo ? `  -  ${escapeReportHtml(latestProgressReport.reportNo)}` : ''}${latestProgressReportDate ? `  -  ${latestProgressReportDate}` : ''}` : 'No progress report saved yet'}</span><span class="project-construction-track" role="progressbar" aria-label="Project completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${project.progress}"><span style="width:${project.progress}%"></span></span><span class="project-construction-update">${escapeReportHtml(latestProgressReport?.summary || latestProgressReport?.completedWorkItems || 'Save a daily progress report to show the latest construction update here.')}</span>${latestProgressReport?.scheduleStatus ? `<span class="status ${latestProgressReport.scheduleStatus === 'Complete' ? 'status-complete' : 'status-progress'}">${escapeReportHtml(latestProgressReport.scheduleStatus)}</span>` : ''}<span class="metric-foot">Click to view progress reports</span></button></div><div class="metric metric-yellow"><button class="metric-progress-trigger" type="button" data-project-files="${escapeReportHtml(project.id)}" aria-expanded="false" aria-controls="project-files-panel"><span class="metric-label">Connected files</span><strong data-project-file-count>View files</strong><span class="metric-foot">Click to view project files</span></button></div></div>
     <section class="panel project-files-panel" id="project-files-panel" data-project-files-panel hidden><div class="panel-header"><div><div class="eyebrow">PROJECT DOCUMENTS</div><h2>Connected files</h2><p>Files uploaded for ${escapeReportHtml(project.name)}.</p></div></div><div data-project-file-list></div></section>
     ${paymentScheduleNotice}
@@ -1508,7 +1591,7 @@ document.addEventListener('keydown', event => {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); globalSearchInput.focus(); }
 });
 
-document.addEventListener('click', event => {
+document.addEventListener('click', async event => {
   if (event.target.closest('[data-open-payment-choices]')) {
     window.openPaymentChoices?.();
     return;
@@ -1590,37 +1673,40 @@ document.addEventListener('click', event => {
     return;
   }
 
+  const editProjectButton = event.target.closest('[data-edit-project]');
+  if (editProjectButton) {
+    const project = projects.find(item => item.id === editProjectButton.dataset.editProject);
+    if (!project) {
+      window.alert('The selected project could not be loaded for editing.');
+      return;
+    }
+    openProjectForm(project);
+    return;
+  }
+
   const addProjectForClient = event.target.closest('[data-client-add-project]');
   if (addProjectForClient) {
-    projectCreationClientName = addProjectForClient.dataset.clientAddProject;
-    const clientProjects = getClientProjects(projectCreationClientName);
-    const client = clientProjects.find(project => project.clientPhone || project.whatsapp || project.clientEmail) || clientProjects[0];
+    const clientName = addProjectForClient.dataset.clientAddProject;
+    const clientProjects = getClientProjects(clientName);
+    const client = clientProjects.find(project => project.clientPhone || project.whatsapp || project.clientEmail) || clientProjects[0] || {};
+    const clientRecord = clientRecords.find(item => item.fullName?.trim().toLocaleLowerCase() === clientName.trim().toLocaleLowerCase());
+    openProjectForm(null, clientName);
     const form = document.getElementById('project-form');
-    form.reset();
-    form.elements.client.value = projectCreationClientName;
-    form.elements.clientPhone.value = client.clientPhone || '';
+    form.elements.client.value = clientName;
+    form.elements.clientPhone.value = client.clientPhone || clientRecord?.phoneNumber || '';
     form.elements.whatsapp.value = client.whatsapp || '';
-    form.elements.clientEmail.value = client.clientEmail || '';
-    form.elements.type.required = false;
-    document.getElementById('custom-work-type-field').hidden = true;
-    document.getElementById('modal-backdrop').hidden = false;
-    form.elements.name.focus();
+    form.elements.clientEmail.value = client.clientEmail || clientRecord?.email || '';
     return;
   }
 
   if (event.target.closest('#add-project-button')) {
-    projectCreationClientName = '';
-    const form = document.getElementById('project-form');
-    form.reset();
-    form.elements.type.required = false;
-    document.getElementById('custom-work-type-field').hidden = true;
-    document.getElementById('modal-backdrop').hidden = false;
-    form.elements.name.focus();
+    openProjectForm();
     return;
   }
 
   if (event.target.closest('#modal-close') || event.target.closest('#form-cancel') || event.target.id === 'modal-backdrop') {
     projectCreationClientName = '';
+    projectBeingEdited = null;
     document.getElementById('modal-backdrop').hidden = true;
     return;
   }
@@ -1683,6 +1769,89 @@ document.addEventListener('click', event => {
   if (viewLink) {
     setMobileNavigationOpen(false);
     setView(viewLink.dataset.viewLink);
+    return;
+  }
+
+  const deleteProjectButton = event.target.closest('[data-delete-project]');
+  if (deleteProjectButton) {
+    const project = projects.find(item => item.id === deleteProjectButton.dataset.deleteProject);
+    if (!project || !window.confirm(`Delete project "${project.name}"? This also removes its plans, estimates, documents, and worker assignments. Projects with payments cannot be deleted.`)) return;
+    try {
+      if (databaseConnected && project.databaseId) {
+        await apiRequest(`/projects/${project.databaseId}`, { method: 'DELETE' });
+        dashboardMetrics = await apiRequest('/dashboard');
+      }
+    } catch (error) {
+      console.error('Project could not be deleted.', error);
+      window.alert(`The project could not be deleted. ${error.message}`);
+      return;
+    }
+
+    projects = projects.filter(item => item.id !== project.id);
+    setView('projects');
+    try {
+      const savedProjects = JSON.parse(localStorage.getItem(createdProjectsStorageKey) || '[]');
+      localStorage.setItem(createdProjectsStorageKey, JSON.stringify(savedProjects.filter(item => item.id !== project.id)));
+      for (const key of [projectContactsStorageKey, projectClientEditsStorageKey, projectWorkerAssignmentsStorageKey, progressStorageKey]) {
+        const records = JSON.parse(localStorage.getItem(key) || '{}');
+        delete records[project.id];
+        localStorage.setItem(key, JSON.stringify(records));
+      }
+      await deleteEstimatePdfsForProject(project.id);
+    } catch (error) {
+      console.error('Project was deleted, but related browser data could not be removed.', error);
+      window.alert(`The project was deleted, but related browser data could not be removed. ${error.message}`);
+    }
+    return;
+  }
+
+  const deleteClientButton = event.target.closest('[data-delete-client]');
+  if (deleteClientButton) {
+    const clientId = Number(deleteClientButton.dataset.deleteClient);
+    const clientName = deleteClientButton.dataset.clientName;
+    if (!clientId) {
+      window.alert('Delete this client’s projects first. The client will no longer appear once no projects are linked.');
+      return;
+    }
+    if (!window.confirm(`Delete client "${clientName}"? Clients with linked projects cannot be deleted.`)) return;
+    try {
+      await apiRequest(`/clients/${clientId}`, { method: 'DELETE' });
+      clientRecords = clientRecords.filter(client => client.id !== clientId);
+      setView('clients');
+    } catch (error) {
+      window.alert(`The client could not be deleted. ${error.message}`);
+    }
+    return;
+  }
+
+  const deleteWorkerButton = event.target.closest('[data-delete-worker]');
+  if (deleteWorkerButton) {
+    const workerKey = deleteWorkerButton.dataset.deleteWorker;
+    const worker = [...(window.workerRecords || []), ...projectWorkers].find(item =>
+      String(item.id || item.Id || item.workerNumber || item.WorkerNumber) === workerKey
+    );
+    if (!worker || !window.confirm(`Delete worker "${worker.fullName || worker.FullName}"? Their attendance and project assignments will also be removed. Workers with payment records cannot be deleted.`)) return;
+    try {
+      const workerId = Number(worker.id || worker.Id);
+      if (databaseConnected && workerId) await apiRequest(`/workers/${workerId}`, { method: 'DELETE' });
+      projectWorkers = projectWorkers.filter(item => String(item.id || item.Id || item.workerNumber || item.WorkerNumber) !== workerKey);
+      window.setWorkerRecords?.((window.workerRecords || []).filter(item =>
+        String(item.id || item.Id || item.workerNumber || item.WorkerNumber) !== workerKey
+      ));
+      projects.forEach(project => {
+        project.workerAssignments = (project.workerAssignments || []).filter(assignment => {
+          const assignedWorker = assignment.Worker || assignment.worker || {};
+          return String(assignedWorker.id || assignedWorker.Id || assignedWorker.workerNumber || assignedWorker.WorkerNumber) !== workerKey;
+        });
+      });
+      if (!databaseConnected) {
+        persistProjectWorkers();
+        persistProjectWorkerAssignments();
+      }
+      setView('workers');
+    } catch (error) {
+      window.alert(`The worker could not be deleted. ${error.message}`);
+    }
     return;
   }
 
@@ -1791,7 +1960,7 @@ function workersView() {
               <td>${escapeReportHtml(worker.phone || 'Not recorded')}</td>
               <td>${escapeReportHtml(worker.skill || 'Not specified')}</td>
               <td>${projectLabels.length ? projectLabels.map(escapeReportHtml).join('<br>') : 'No project assigned'}</td>
-              <td><span class="status ${worker.status === 'Inactive' ? 'status-review' : 'status-progress'}">${escapeReportHtml(worker.status || 'Active')}</span><div><button class="text-button" type="button" data-edit-worker="${escapeReportHtml(worker.id || worker.Id || worker.workerNumber)}">Edit details</button></div></td>
+              <td><span class="status ${worker.status === 'Inactive' ? 'status-review' : 'status-progress'}">${escapeReportHtml(worker.status || 'Active')}</span><div class="record-actions"><button class="text-button" type="button" data-edit-worker="${escapeReportHtml(worker.id || worker.Id || worker.workerNumber)}">Edit</button><button class="text-button" type="button" data-delete-worker="${escapeReportHtml(worker.id || worker.Id || worker.workerNumber)}">Delete</button></div></td>
             </tr>`;
           }).join('')}</tbody>
         </table>
@@ -1823,9 +1992,9 @@ async function attendanceView(mode = 'menu') {
       <div class="attendance-toolbar">${isRecordMode ? `<label class="attendance-date-picker">Attendance date<input type="date" data-attendance-date value="${today}" /></label>` : ''}<button class="button button-ghost" type="button" data-back-attendance-menu>Attendance menu</button></div>
     </div>
     <section class="panel view-table-panel attendance-panel" data-attendance-panel${isRecordMode ? '' : ' hidden'}>
-      <div class="panel-header"><div><h2>${isRecordMode ? 'Daily attendance sheet' : 'Saved attendance sheet'}</h2><p data-attendance-caption>Loading worker attendance...</p></div><strong data-attendance-count>0 workers</strong></div>
+      <div class="panel-header"><div><h2>${isRecordMode ? 'Daily attendance sheet' : 'Saved attendance sheet'}</h2><p data-attendance-caption>Loading worker attendance...</p></div><div class="record-actions"><button class="button button-ghost" type="button" data-edit-attendance hidden>Edit attendance</button><strong data-attendance-count>0 workers</strong></div></div>
       <div data-attendance-table></div>
-      <div class="attendance-footer"><span data-attendance-message role="status"></span><div class="attendance-footer-actions"><button class="button button-ghost" type="button" data-back-saved-sheets${isRecordMode ? ' hidden' : ''}>Back to saved dates</button>${isRecordMode ? '<button class="button button-primary" type="button" data-save-attendance>Save attendance</button>' : ''}</div></div>
+      <div class="attendance-footer"><span data-attendance-message role="status"></span><div class="attendance-footer-actions"><button class="button button-ghost" type="button" data-back-saved-sheets${isRecordMode ? ' hidden' : ''}>Back to saved dates</button><button class="button button-primary" type="button" data-save-attendance${isRecordMode ? '' : ' hidden'}>Save attendance</button></div></div>
     </section>
     <section class="panel view-table-panel attendance-saved-panel" data-saved-attendance-panel${isRecordMode ? ' hidden' : ''}>
       <div class="panel-header"><div><h2>Past attendance records</h2><p>Choose a date to view everyone recorded on that sheet.</p></div></div>
@@ -1839,6 +2008,7 @@ async function attendanceView(mode = 'menu') {
   const count = content.querySelector('[data-attendance-count]');
   const message = content.querySelector('[data-attendance-message]');
   const saveButton = content.querySelector('[data-save-attendance]');
+  const editButton = content.querySelector('[data-edit-attendance]');
   const backToSavedSheetsButton = content.querySelector('[data-back-saved-sheets]');
   const savedAttendancePanel = content.querySelector('[data-saved-attendance-panel]');
   const attendancePanel = content.querySelector('[data-attendance-panel]');
@@ -1858,7 +2028,9 @@ async function attendanceView(mode = 'menu') {
     }
   };
 
+  let currentSheetDate = today;
   const loadAttendanceRows = async (date, readOnly = false) => {
+    currentSheetDate = date;
     message.textContent = '';
     caption.textContent = `Attendance for ${new Date(`${date}T00:00:00`).toLocaleDateString()}`;
     const workers = getWorkers();
@@ -1906,10 +2078,10 @@ async function attendanceView(mode = 'menu') {
       return !workers.some(worker => (number && number === String(worker.workerNumber || worker.WorkerNumber || ''))
         || (id && id === String(worker.id || worker.Id || '')));
     }) : [];
-    const visibleWorkers = readOnly ? workers.filter(worker => attendanceRecordFor(worker) || savedEntryFor(worker)) : workers;
+    const visibleWorkers = readOnly || !isRecordMode ? workers.filter(worker => attendanceRecordFor(worker) || savedEntryFor(worker)) : workers;
     tableContainer.innerHTML = visibleWorkers.length ? `
       <div class="attendance-table-wrap"><table class="project-table full-table attendance-table">
-        <thead><tr><th>Worker</th>${readOnly ? '' : '<th>Project</th><th>Pay rate</th>'}<th>Attendance</th><th>Hours</th><th>Notes</th></tr></thead>
+        <thead><tr><th>Worker</th>${readOnly ? '' : '<th>Project</th><th>Pay rate</th>'}<th>Attendance</th><th>Hours</th><th>Notes</th>${readOnly ? '<th>Action</th>' : ''}</tr></thead>
         <tbody>${visibleWorkers.map(worker => {
           const workerNumber = String(worker.workerNumber || worker.WorkerNumber || '');
           const record = attendanceRecordFor(worker) || {};
@@ -1921,12 +2093,13 @@ async function attendanceView(mode = 'menu') {
           const notes = record.notes || record.Notes || '';
           const payRate = Number(worker.rate || worker.Rate) || 0;
           const ratePeriod = String(worker.ratePeriod || worker.RatePeriod || 'Daily').toLowerCase();
-          return `<tr data-attendance-worker="${escapeReportHtml(workerNumber)}" data-worker-id="${Number(worker.id || worker.Id) || ''}">
+          return `<tr data-attendance-worker="${escapeReportHtml(workerNumber)}" data-worker-id="${Number(worker.id || worker.Id) || ''}" data-attendance-record-id="${Number(record.id || record.Id) || ''}">
             <td><strong>${escapeReportHtml(worker.fullName || worker.FullName || 'Worker')}</strong><span class="project-client">${escapeReportHtml(workerNumber)}</span></td>
             ${readOnly ? '' : `<td>${assignments.length ? assignments.map(escapeReportHtml).join('<br>') : 'No project assigned'}</td><td><strong>${money(payRate)}</strong><span class="project-client">per ${escapeReportHtml(ratePeriod)}</span></td>`}
             <td>${readOnly ? `<span class="status ${status === 'Present' ? 'status-complete' : status === 'Not recorded' ? 'status-review' : 'status-progress'}">${escapeReportHtml(status)}</span>` : `<select name="attendanceStatus" aria-label="Attendance status for ${escapeReportHtml(worker.fullName || worker.FullName)}"><option${status === 'Not recorded' ? ' selected' : ''}>Not recorded</option><option${status === 'Present' ? ' selected' : ''}>Present</option><option${status === 'Absent' ? ' selected' : ''}>Absent</option><option${status === 'On leave' ? ' selected' : ''}>On leave</option></select>`}</td>
             <td>${readOnly ? escapeReportHtml(hours) : `<input name="workHours" type="number" min="0" max="24" step="0.25" value="${hours}" aria-label="Hours worked by ${escapeReportHtml(worker.fullName || worker.FullName)}" />`}</td>
             <td>${readOnly ? escapeReportHtml(notes || '-') : `<input name="attendanceNotes" value="${escapeReportHtml(notes)}" maxlength="500" placeholder="Optional note" aria-label="Attendance note for ${escapeReportHtml(worker.fullName || worker.FullName)}" />`}</td>
+            ${readOnly ? '<td><button class="text-button" type="button" data-delete-attendance>Delete</button></td>' : ''}
           </tr>`;
         }).join('')}${readOnly ? databaseOnlyRecords.map(record => {
           const number = String(record.workerNumber || record.WorkerNumber || '');
@@ -1936,15 +2109,16 @@ async function attendanceView(mode = 'menu') {
           const hours = Number(record.workHours || record.WorkHours) || 0;
           const notes = record.notes || record.Notes || localRecord.notes || localRecord.Notes || '';
           const name = record.workerName || record.WorkerName || number || `Worker ${workerId}`;
-          return `<tr><td><strong>${escapeReportHtml(name)}</strong>${number ? `<span class="project-client">${escapeReportHtml(number)}</span>` : ''}</td><td><span class="status ${status === 'Present' ? 'status-complete' : status === 'Not recorded' ? 'status-review' : 'status-progress'}">${escapeReportHtml(status)}</span></td><td>${escapeReportHtml(hours)}</td><td>${escapeReportHtml(notes || '-')}</td></tr>`;
+          return `<tr data-attendance-worker="${escapeReportHtml(number)}" data-worker-id="${Number(record.workerId || record.WorkerId) || ''}" data-attendance-record-id="${Number(record.id || record.Id) || ''}"><td><strong>${escapeReportHtml(name)}</strong>${number ? `<span class="project-client">${escapeReportHtml(number)}</span>` : ''}</td><td><span class="status ${status === 'Present' ? 'status-complete' : status === 'Not recorded' ? 'status-review' : 'status-progress'}">${escapeReportHtml(status)}</span></td><td>${escapeReportHtml(hours)}</td><td>${escapeReportHtml(notes || '-')}</td><td><button class="text-button" type="button" data-delete-attendance>Delete</button></td></tr>`;
         }).join('') : ''}</tbody>
       </table></div>` : readOnly ? '<div class="empty-state">No attendance entries were recorded for this date.</div>' : '<div class="empty-state">Add workers before recording attendance.</div>';
-    count.textContent = readOnly
+    count.textContent = readOnly || !isRecordMode
       ? `${visibleWorkers.length} ${visibleWorkers.length === 1 ? 'attendance record' : 'attendance records'}`
       : `${workers.length} ${workers.length === 1 ? 'worker' : 'workers'}`;
     caption.textContent = `${readOnly ? 'Saved attendance' : 'Attendance'} for ${new Date(`${date}T00:00:00`).toLocaleDateString()}`;
     if (saveButton) saveButton.hidden = readOnly;
-    backToSavedSheetsButton.hidden = !readOnly;
+    editButton.hidden = !readOnly;
+    backToSavedSheetsButton.hidden = isRecordMode;
   };
 
   if (dateInput) dateInput.addEventListener('change', () => loadAttendanceRows(dateInput.value || today));
@@ -1976,6 +2150,28 @@ async function attendanceView(mode = 'menu') {
     savedAttendancePanel.hidden = true;
     await loadAttendanceRows(button.dataset.openAttendanceDate, true);
   });
+  editButton.addEventListener('click', async () => loadAttendanceRows(currentSheetDate, false));
+  tableContainer.addEventListener('click', async event => {
+    const deleteButton = event.target.closest('[data-delete-attendance]');
+    if (!deleteButton) return;
+    const row = deleteButton.closest('[data-attendance-worker]');
+    if (!row || !window.confirm('Delete this attendance record?')) return;
+    const recordId = Number(row.dataset.attendanceRecordId);
+    try {
+      if (databaseConnected && recordId) await apiRequest(`/worker-attendance/${recordId}`, { method: 'DELETE' });
+      const local = readLocalAttendance();
+      if (local[currentSheetDate]) {
+        delete local[currentSheetDate][row.dataset.attendanceWorker];
+        delete local[currentSheetDate][row.dataset.workerId];
+        if (!Object.keys(local[currentSheetDate]).length) delete local[currentSheetDate];
+        localStorage.setItem(attendanceStorageKey, JSON.stringify(local));
+      }
+      await loadAttendanceRows(currentSheetDate, true);
+      await loadSavedAttendanceDates();
+    } catch (error) {
+      window.alert(`The attendance record could not be deleted. ${error.message}`);
+    }
+  });
   backToSavedSheetsButton.addEventListener('click', async () => {
     attendancePanel.hidden = true;
     savedAttendancePanel.hidden = false;
@@ -1983,11 +2179,12 @@ async function attendanceView(mode = 'menu') {
   });
   if (saveButton) saveButton.addEventListener('click', async event => {
     const button = event.currentTarget;
-    const date = dateInput.value || today;
+    const date = dateInput?.value || currentSheetDate || today;
     const workerByNumber = new Map(getWorkers().map(worker => [String(worker.workerNumber || worker.WorkerNumber || ''), worker]));
     const entries = [...tableContainer.querySelectorAll('[data-attendance-worker]')].map(row => ({
       workerNumber: row.dataset.attendanceWorker,
       workerId: Number(row.dataset.workerId) || null,
+      recordId: Number(row.dataset.attendanceRecordId) || null,
       status: row.querySelector('[name="attendanceStatus"]').value,
       workHours: Number(row.querySelector('[name="workHours"]').value) || 0,
       notes: row.querySelector('[name="attendanceNotes"]').value.trim()
@@ -2011,8 +2208,8 @@ async function attendanceView(mode = 'menu') {
       databaseSkipped = entries.filter(entry => !entry.workerId).length;
       const results = await Promise.all(entries.filter(entry => entry.workerId).map(async entry => {
         try {
-          return await apiRequest('/worker-attendance', {
-            method: 'POST',
+          return await apiRequest(entry.recordId ? `/worker-attendance/${entry.recordId}` : '/worker-attendance', {
+            method: entry.recordId ? 'PUT' : 'POST',
             body: JSON.stringify({ workerId: entry.workerId, attendanceDate: date, status: entry.status, workHours: entry.workHours, notes: entry.notes })
           });
         } catch (error) {
@@ -2033,13 +2230,18 @@ async function attendanceView(mode = 'menu') {
     button.disabled = false;
     message.textContent = databaseFailures || databaseSkipped
       ? `Attendance saved in this browser; ${databaseFailures + databaseSkipped} record(s) were not saved to the database.`
-      : `Attendance saved for ${new Date(`${date}T00:00:00`).toLocaleDateString()}. The sheet is cleared for a new entry.`;
-    tableContainer.querySelectorAll('[data-attendance-worker]').forEach(row => {
-      if (!row.querySelector('[name="attendanceStatus"]')) return;
-      row.querySelector('[name="attendanceStatus"]').value = 'Not recorded';
-      row.querySelector('[name="workHours"]').value = '0';
-      row.querySelector('[name="attendanceNotes"]').value = '';
-    });
+      : `Attendance saved for ${new Date(`${date}T00:00:00`).toLocaleDateString()}.`;
+    if (isRecordMode) {
+      tableContainer.querySelectorAll('[data-attendance-worker]').forEach(row => {
+        if (!row.querySelector('[name="attendanceStatus"]')) return;
+        row.querySelector('[name="attendanceStatus"]').value = 'Not recorded';
+        row.querySelector('[name="workHours"]').value = '0';
+        row.querySelector('[name="attendanceNotes"]').value = '';
+      });
+    } else {
+      await loadAttendanceRows(date, true);
+      await loadSavedAttendanceDates();
+    }
   });
 
   if (isRecordMode) await loadAttendanceRows(today);
@@ -2227,6 +2429,51 @@ document.getElementById('project-form').addEventListener('submit', async event =
 
   const data = new FormData(form);
   const projectType = data.get('typeChoice') === 'Other' ? String(data.get('type') || '').trim() : String(data.get('typeChoice'));
+  if (projectBeingEdited) {
+    const project = projectBeingEdited;
+    const changes = {
+      name: String(data.get('name')).trim(),
+      type: projectType,
+      location: String(data.get('location')).trim(),
+      amount: Number(data.get('amount')),
+      startDate: String(data.get('startDate') || ''),
+      expectedCompletionDate: String(data.get('endDate') || ''),
+      status: String(data.get('status') || project.status)
+    };
+    try {
+      if (databaseConnected && project.databaseId) {
+        await apiRequest(`/projects/${project.databaseId}`, {
+          method: 'PUT',
+          body: JSON.stringify({
+            name: changes.name,
+            typeOfWork: changes.type,
+            location: changes.location,
+            contractAmount: changes.amount,
+            startDate: changes.startDate || null,
+            expectedCompletionDate: changes.expectedCompletionDate || null,
+            status: changes.status
+          })
+        });
+        dashboardMetrics = await apiRequest('/dashboard');
+      } else {
+        const savedProjects = projects.filter(item => !builtInProjectIds.has(item.id));
+        localStorage.setItem(createdProjectsStorageKey, JSON.stringify(savedProjects.map(item =>
+          item.id === project.id ? { ...item, ...changes } : item
+        )));
+      }
+    } catch (error) {
+      window.alert(`The project could not be updated. ${error.message}`);
+      return;
+    }
+
+    Object.assign(project, changes);
+    projectBeingEdited = null;
+    document.getElementById('modal-backdrop').hidden = true;
+    form.reset();
+    openProject(project.id);
+    return;
+  }
+
   const nextProjectNumber = projects.reduce((highest, project) => {
     const match = /^PRJ-(\d+)$/.exec(project.id);
     return match ? Math.max(highest, Number(match[1])) : highest;
@@ -2259,6 +2506,8 @@ document.getElementById('project-form').addEventListener('submit', async event =
         method: 'POST',
         body: JSON.stringify({ fullName: project.client, phoneNumber: project.clientPhone || null, email: project.clientEmail || null, propertyLocation: project.location })
       });
+      clientRecords = [...clientRecords.filter(item => item.id !== client.id), client];
+      project.clientId = client.id;
       const savedProject = await apiRequest('/projects', {
         method: 'POST',
         body: JSON.stringify({
@@ -2358,7 +2607,10 @@ document.addEventListener('DOMContentLoaded', () => {
   applyBusinessSettings();
   setView('overview');
   loadProjectsFromDatabase()
-    .then(() => restoreProjectProgressReports())
+    .then(() => {
+      restoreProjectProgressReports();
+      setView(activeView);
+    })
     .catch(error => {
       const databaseStatus = document.getElementById('database-status');
       if (databaseStatus) {

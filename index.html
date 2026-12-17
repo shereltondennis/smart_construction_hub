@@ -8,7 +8,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link rel="stylesheet" href="styles.css?v=5" />
   <link rel="stylesheet" href="payment-modal.css" />
   <link rel="stylesheet" href="receipts.css" />
   <link rel="stylesheet" href="activity-menu.css" />
@@ -33,7 +33,7 @@
       <div class="workspace-label">WORKSPACE <span class="status-dot"></span></div>
       <nav class="nav-list" aria-label="Primary navigation">
         <button class="nav-item active" data-view="overview"><span class="nav-icon">▦</span>SCH Dashboard</button>
-        <button class="nav-item" data-view="projects"><span class="nav-icon">▱</span>Projects <b>4</b></button>
+        <button class="nav-item" data-view="projects"><span class="nav-icon">▱</span>Projects <b>0</b></button>
         <button class="nav-item" data-view="clients"><span class="nav-icon">◉</span>Clients</button>
         <button class="nav-item" data-view="estimates"><span class="nav-icon">≡</span>Estimates</button>
         <button class="nav-item" data-view="workers"><span class="nav-icon">◉</span>Workers</button>
@@ -89,6 +89,7 @@
           <label>Project location<input name="location" required placeholder="e.g. Paynesville, Monrovia" /></label>
           <label>Start date<input name="startDate" required type="date" /></label>
           <label>Expected end date<input name="endDate" required type="date" /></label>
+          <label data-project-status-field hidden>Project status<select name="status"><option>Planning</option><option>Pending payment</option><option>In progress</option><option>Complete</option><option>On hold</option></select></label>
         </div>
         <div class="form-actions"><button type="button" class="button button-ghost" id="form-cancel">Cancel</button><button class="button button-primary" type="submit">Create project <span>→</span></button></div>
       </form>
@@ -370,7 +371,7 @@
       <div class="form-actions receipt-actions"><button type="button" class="button button-ghost" id="worker-receipt-close">Done</button><button type="button" class="button button-primary" id="worker-receipt-print">Print receipt <span>↗</span></button></div>
     </section>
   </div>
-  <script src="app.js" defer></script>
+  <script src="app.js?v=11" defer></script>
   <script src="receipt.js" defer></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {

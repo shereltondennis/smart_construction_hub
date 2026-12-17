@@ -18,7 +18,7 @@ ASP.NET Core 10 Web API backed by SQL Server and Entity Framework Core.
 ```
 
 Keep that window open while using the app. `reset-sql-password.ps1` remains as a compatibility shortcut and now starts the API without asking for a SQL password.
-3. The API creates the configured database and seeds one connected sample project automatically on first start. You can also create it manually with `Database/schema.sql`.
+3. The API creates the configured database and initializes it without adding sample project or client records. You can also create the schema manually with `Database/schema.sql`.
 
 For a migration-based production workflow, use:
 
@@ -60,11 +60,13 @@ The app and API no longer have a login. Every API route is reachable without an 
 ## Main endpoints
 
 - `GET /api/dashboard`
-- `GET|POST /api/clients`
-- `GET|POST|PUT /api/projects`
+- `GET|POST|PUT|DELETE /api/clients` (deletion is blocked while projects are linked)
+- `GET|POST|PUT|DELETE /api/projects` (deletion is blocked when client or worker payments exist)
 - `GET|POST /api/estimates`
 - `GET|POST /api/payments`
 - `GET|POST /api/materials`
-- `GET /api/workers`
+- `GET|POST|PUT|DELETE /api/workers` (deletion is blocked when worker payments exist)
+- `GET /api/worker-attendance?date=YYYY-MM-DD`
+- `PUT|DELETE /api/worker-attendance/{id}`
 - `GET /api/documents`
 - `GET /api/photos`

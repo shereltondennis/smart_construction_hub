@@ -109,6 +109,19 @@ app.MapPut("/api/clients/{id:int}", async (int id, Client input, ConstructionDbC
     await db.SaveChangesAsync();
     return Results.Ok(client);
 });
+app.MapDelete("/api/clients/{id:int}", async (int id, ConstructionDbContext db) =>
+{
+    var client = await db.Clients.FindAsync(id);
+    if (client is null) return Results.NotFound();
+    if (await db.Projects.AnyAsync(project => project.ClientId == id))
+    {
+        return Results.Conflict(new { message = "Delete or reassign this client's projects before deleting the client." });
+    }
+
+    db.Clients.Remove(client);
+    await db.SaveChangesAsync();
+    return Results.NoContent();
+});
 
 app.MapGet("/api/projects", async (ConstructionDbContext db) => await db.Projects.AsNoTracking().Include(x => x.Client).Include(x => x.Payments).Select(x => new
 {
@@ -117,6 +130,8 @@ app.MapGet("/api/projects", async (ConstructionDbContext db) => await db.Project
     x.Name,
     x.TypeOfWork,
     x.Location,
+    x.StartDate,
+    x.ExpectedCompletionDate,
     x.Status,
     x.ContractAmount,
     Client = new { x.Client.Id, x.Client.FullName, x.Client.Email, x.Client.PhoneNumber },
@@ -125,7 +140,21 @@ app.MapGet("/api/projects", async (ConstructionDbContext db) => await db.Project
 }).ToListAsync());
 app.MapGet("/api/projects/{id:int}", async (int id, ConstructionDbContext db) => await db.Projects.AsNoTracking().Include(x => x.Client).Include(x => x.HousePlans).Include(x => x.Estimates).ThenInclude(x => x.Items).Include(x => x.Payments).Include(x => x.Photos).Include(x => x.Documents).SingleOrDefaultAsync(x => x.Id == id) is { } project ? Results.Ok(project) : Results.NotFound());
 app.MapPost("/api/projects", async (Project project, ConstructionDbContext db) => { db.Projects.Add(project); await db.SaveChangesAsync(); return Results.Created($"/api/projects/{project.Id}", project); });
-app.MapPut("/api/projects/{id:int}", async (int id, Project input, ConstructionDbContext db) => { var project = await db.Projects.FindAsync(id); if (project is null) return Results.NotFound(); project.Name = input.Name; project.Status = input.Status; project.ContractAmount = input.ContractAmount; project.Location = input.Location; project.TypeOfWork = input.TypeOfWork; project.ExpectedCompletionDate = input.ExpectedCompletionDate; await db.SaveChangesAsync(); return Results.Ok(project); });
+app.MapPut("/api/projects/{id:int}", async (int id, Project input, ConstructionDbContext db) => { var project = await db.Projects.FindAsync(id); if (project is null) return Results.NotFound(); project.Name = input.Name.Trim(); project.Status = input.Status; project.ContractAmount = input.ContractAmount; project.Location = input.Location?.Trim() ?? project.Location; project.TypeOfWork = input.TypeOfWork?.Trim(); project.StartDate = input.StartDate; project.ExpectedCompletionDate = input.ExpectedCompletionDate; await db.SaveChangesAsync(); return Results.Ok(project); });
+app.MapDelete("/api/projects/{id:int}", async (int id, ConstructionDbContext db) =>
+{
+    var project = await db.Projects.FindAsync(id);
+    if (project is null) return Results.NotFound();
+    if (await db.Payments.AnyAsync(payment => payment.ProjectId == id) ||
+        await db.WorkerPayments.AnyAsync(payment => payment.ProjectId == id))
+    {
+        return Results.Conflict(new { message = "This project has recorded payments. Remove or correct its payment records before deleting the project." });
+    }
+
+    db.Projects.Remove(project);
+    await db.SaveChangesAsync();
+    return Results.NoContent();
+});
 
 app.MapGet("/api/estimates", async (ConstructionDbContext db) => await db.Estimates.AsNoTracking().Include(x => x.Project).Include(x => x.Items).ToListAsync());
 app.MapPost("/api/estimates", async (Estimate estimate, ConstructionDbContext db) => { db.Estimates.Add(estimate); await db.SaveChangesAsync(); return Results.Created($"/api/estimates/{estimate.Id}", estimate); });
@@ -241,6 +270,19 @@ app.MapPut("/api/workers/{id:int}", async (int id, Worker input, ConstructionDbC
     await db.SaveChangesAsync();
     return Results.Ok(worker);
 });
+app.MapDelete("/api/workers/{id:int}", async (int id, ConstructionDbContext db) =>
+{
+    var worker = await db.Workers.FindAsync(id);
+    if (worker is null) return Results.NotFound();
+    if (await db.WorkerPayments.AnyAsync(payment => payment.WorkerId == id))
+    {
+        return Results.Conflict(new { message = "This worker has recorded payments. Remove or correct those payment records before deleting the worker." });
+    }
+
+    db.Workers.Remove(worker);
+    await db.SaveChangesAsync();
+    return Results.NoContent();
+});
 app.MapGet("/api/worker-attendance/dates", async (ConstructionDbContext db) => await db.WorkerAttendance.AsNoTracking()
     .Select(record => record.AttendanceDate)
     .Distinct()
@@ -276,6 +318,56 @@ app.MapPost("/api/worker-attendance", async (WorkerAttendance input, Constructio
     await db.SaveChangesAsync();
 
     return Results.Ok(new { record.Id, record.WorkerId, worker.WorkerNumber, record.AttendanceDate, record.Status, record.WorkHours, record.Notes });
+});
+app.MapPut("/api/worker-attendance/{id:int}", async (int id, WorkerAttendance input, ConstructionDbContext db) =>
+{
+    var validStatuses = new[] { "Not recorded", "Present", "Absent", "On leave" };
+    if (input.AttendanceDate == default || !validStatuses.Contains(input.Status) || input.WorkHours < 0 || input.WorkHours > 24)
+    {
+        return Results.BadRequest(new { message = "A valid date, attendance status, and hours from 0 to 24 are required." });
+    }
+
+    var record = await db.WorkerAttendance.Include(item => item.Worker).SingleOrDefaultAsync(item => item.Id == id);
+    if (record is null) return Results.NotFound();
+    if (input.WorkerId != record.WorkerId)
+    {
+        return Results.BadRequest(new { message = "An attendance record cannot be reassigned to another worker." });
+    }
+    if (await db.WorkerAttendance.AnyAsync(item => item.Id != id && item.WorkerId == record.WorkerId && item.AttendanceDate == input.AttendanceDate))
+    {
+        return Results.Conflict(new { message = "An attendance record already exists for this worker and date." });
+    }
+
+    record.AttendanceDate = input.AttendanceDate;
+    record.Status = input.Status;
+    record.WorkHours = input.WorkHours;
+    record.Notes = string.IsNullOrWhiteSpace(input.Notes) ? null : input.Notes.Trim();
+    var latestRecord = (await db.WorkerAttendance.Where(item => item.WorkerId == record.WorkerId).ToListAsync())
+        .OrderByDescending(item => item.AttendanceDate)
+        .ThenByDescending(item => item.Id)
+        .First();
+    record.Worker.AttendanceStatus = latestRecord.Status;
+    record.Worker.WorkHours = latestRecord.WorkHours;
+    record.Worker.AttendanceNotes = latestRecord.Notes;
+    await db.SaveChangesAsync();
+
+    return Results.Ok(new { record.Id, record.WorkerId, record.Worker.WorkerNumber, record.AttendanceDate, record.Status, record.WorkHours, record.Notes });
+});
+app.MapDelete("/api/worker-attendance/{id:int}", async (int id, ConstructionDbContext db) =>
+{
+    var record = await db.WorkerAttendance.Include(item => item.Worker).SingleOrDefaultAsync(item => item.Id == id);
+    if (record is null) return Results.NotFound();
+    var worker = record.Worker;
+    db.WorkerAttendance.Remove(record);
+    var latestRecord = await db.WorkerAttendance.Where(item => item.WorkerId == worker.Id && item.Id != id)
+        .OrderByDescending(item => item.AttendanceDate)
+        .ThenByDescending(item => item.Id)
+        .FirstOrDefaultAsync();
+    worker.AttendanceStatus = latestRecord?.Status ?? "Not recorded";
+    worker.WorkHours = latestRecord?.WorkHours ?? 0;
+    worker.AttendanceNotes = latestRecord?.Notes;
+    await db.SaveChangesAsync();
+    return Results.NoContent();
 });
 app.MapPost("/api/workers/accrue", async (DateOnly throughDate, ConstructionDbContext db) =>
 {

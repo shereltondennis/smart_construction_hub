@@ -1,0 +1,43 @@
+@baseUrl = http://localhost:5050/api
+@clientId = 0
+@projectId = 0
+@workerId = 0
+@attendanceId = 0
+
+### Update a project (replace 0 with an existing project ID)
+PUT {{baseUrl}}/projects/{{projectId}}
+Content-Type: application/json
+
+{
+  "name": "Renovation project",
+  "typeOfWork": "Renovation",
+  "location": "Monrovia",
+  "startDate": "2026-12-17",
+  "expectedCompletionDate": "2027-03-01",
+  "status": "In progress",
+  "contractAmount": 12500
+}
+
+### Delete a project without payment records
+DELETE {{baseUrl}}/projects/{{projectId}}
+
+### Delete a client after all linked projects have been removed
+DELETE {{baseUrl}}/clients/{{clientId}}
+
+### Delete a worker without payment records
+DELETE {{baseUrl}}/workers/{{workerId}}
+
+### Update an attendance record
+PUT {{baseUrl}}/worker-attendance/{{attendanceId}}
+Content-Type: application/json
+
+{
+  "workerId": {{workerId}},
+  "attendanceDate": "2026-12-17",
+  "status": "Present",
+  "workHours": 8,
+  "notes": "Corrected attendance entry"
+}
+
+### Delete an attendance record
+DELETE {{baseUrl}}/worker-attendance/{{attendanceId}}
