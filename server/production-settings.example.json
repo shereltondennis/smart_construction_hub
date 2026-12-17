@@ -7,14 +7,5 @@
   },
   "Frontend": {
     "Origins": ["https://YOUR-SITE.azurestaticapps.net"]
-  },
-  "Admin": {
-    "Email": "admin@example.com",
-    "DisplayName": "Smart Construction Hub Administrator",
-    "PasswordHash": "BASE64_SALT:BASE64_PBKDF2_HASH"
-  },
-  "DataProtection": {
-    "BlobUri": "https://YOUR-STORAGE.blob.core.windows.net/dataprotection/sch-keys.xml",
-    "KeyIdentifier": "https://YOUR-KEYVAULT.vault.azure.net/keys/sch-cookie-protection/YOUR-KEY-VERSION"
   }
 }

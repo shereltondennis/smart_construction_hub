@@ -9,7 +9,6 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
-  <link rel="stylesheet" href="dashboard-chart.css" />
   <link rel="stylesheet" href="payment-modal.css" />
   <link rel="stylesheet" href="receipts.css" />
   <link rel="stylesheet" href="activity-menu.css" />
@@ -22,21 +21,6 @@
   <link rel="stylesheet" href="worker.css" />
 </head>
 <body>
-  <section class="login-screen" id="admin-login-screen" aria-labelledby="admin-login-title">
-    <div class="login-panel">
-      <img class="login-logo" src="logo.png" alt="" />
-      <div class="eyebrow">SMART CONSTRUCTION HUB</div>
-      <h1 id="admin-login-title">Administrator sign in</h1>
-      <p id="admin-login-copy">Sign in to access the workspace.</p>
-      <form id="admin-login-form" novalidate>
-        <label>Email address<input id="admin-email" name="email" type="email" autocomplete="username" required /></label>
-        <label>Password<input id="admin-password" name="password" type="password" autocomplete="current-password" required minlength="10" /></label>
-        <div class="login-error" id="admin-login-error" role="alert" hidden></div>
-        <button class="button button-primary" id="admin-login-submit" type="submit">Sign in</button>
-      </form>
-      <small id="admin-login-note">Administrator credentials are stored on this device only.</small>
-    </div>
-  </section>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
@@ -51,7 +35,7 @@
         <button class="nav-item active" data-view="overview"><span class="nav-icon">▦</span>SCH Dashboard</button>
         <button class="nav-item" data-view="projects"><span class="nav-icon">▱</span>Projects <b>4</b></button>
         <button class="nav-item" data-view="clients"><span class="nav-icon">◉</span>Clients</button>
-        <button class="nav-item" data-view="estimates"><span class="nav-icon">≡</span>Estimates <b class="alert-count">5</b></button>
+        <button class="nav-item" data-view="estimates"><span class="nav-icon">≡</span>Estimates</button>
         <button class="nav-item" data-view="workers"><span class="nav-icon">◉</span>Workers</button>
         <button class="nav-item" data-view="attendance"><span class="nav-icon">✓</span>Attendance</button>
         <button class="nav-item" data-view="payments"><span class="nav-icon">↗</span>Payments</button>
@@ -59,7 +43,7 @@
         <button class="nav-item" data-view="documents"><span class="nav-icon">□</span>Documents</button>
       </nav>
       <div class="sidebar-bottom">
-        <div class="sync-card"><div class="sync-icon">!</div><div><strong>Demo data only</strong><span>Not connected to a database</span></div></div>
+        <div class="sync-card" id="database-status"><div class="sync-icon">✓</div><div><strong>Database mode</strong><span>Checking connection...</span></div></div>
         <button class="nav-item" data-view="settings"><span class="nav-icon">⚙</span>Settings</button>
         <div class="profile"><div class="avatar avatar-dark" id="profile-avatar">SD</div><div><strong id="profile-name">Sherelton Dennis</strong><span id="profile-role">Administrator</span></div></div>
       </div>
@@ -95,7 +79,7 @@
       <form id="project-form">
         <div class="form-grid">
           <label>Project name<input name="name" required placeholder="e.g. Riverside 3-Bedroom Home" /></label>
-          <label>Client name<input name="client" required placeholder="e.g. John Doe" /></label>
+          <label>Client name<input name="client" required placeholder="Enter client name" /></label>
           <label>Client phone<input name="clientPhone" type="tel" maxlength="40" placeholder="+231 77 000 0000" /></label>
           <label>Client WhatsApp<input name="whatsapp" type="tel" maxlength="40" placeholder="+231 77 000 0000" /></label>
           <label>Client email<input name="clientEmail" type="email" maxlength="180" placeholder="client@example.com" /></label>
@@ -480,7 +464,7 @@
       document.querySelector('.project-workers-panel')?.remove();
       const panel = document.createElement('section');
       panel.className = 'panel project-workers-panel';
-      panel.innerHTML = `<div class="panel-header"><div><h2>Workers on this project</h2><p>Everyone assigned to this site and their role.</p></div><div class="project-worker-actions"><strong>${assignments.length}</strong><button class="button button-primary" type="button" data-add-worker-to-project="${project.id}">＋ Add worker</button></div></div>${assignments.length ? `<div class="project-worker-list">${assignments.map(assignment => { const worker = assignment.Worker || assignment.worker || {}; const phone = worker.Phone || worker.phone || ''; return `<div class="project-worker-card"><div class="avatar avatar-dark">${(worker.FullName || worker.fullName || 'W').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</div><div><strong>${worker.FullName || worker.fullName || 'Worker'}</strong><span>${assignment.Position || assignment.position || 'Position not recorded'} · ${worker.Skill || worker.skill || 'Skill not specified'}</span><small>${phone || 'No phone recorded'} · ${money(Number(assignment.AmountPaid ?? assignment.amountPaid) || 0)} paid</small></div>${phone ? `<a class="button button-ghost" href="tel:${phone.replace(/[^+\d]/g, '')}">☎ Contact</a>` : ''}</div>`; }).join('')}</div>` : '<div class="empty-state">No workers assigned to this project yet.</div>'}`;
+      panel.innerHTML = `<div class="panel-header"><div><h2>Workers on this project</h2><p>Everyone assigned to this site and their role.</p></div><div class="project-worker-actions"><strong>${assignments.length}</strong><button class="button button-primary" type="button" data-add-worker-to-project="${project.id}">＋ Add worker</button></div></div>${assignments.length ? `<div class="project-worker-list">${assignments.map(assignment => { const worker = assignment.Worker || assignment.worker || {}; const phone = worker.Phone || worker.phone || ''; return `<div class="project-worker-card"><div class="avatar avatar-dark">${(worker.FullName || worker.fullName || 'W').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase()}</div><div><strong>${worker.FullName || worker.fullName || 'Worker'}</strong><span>${assignment.Position || assignment.position || 'Position not recorded'} · ${worker.Skill || worker.skill || 'Skill not specified'}</span>      <small>${phone || 'No phone recorded'} · ${money(Number(assignment.AmountPaid || assignment.amountPaid) || 0)} paid</small></div>${phone ? `<a class="button button-ghost" href="tel:${phone.replace(/[^+\d]/g, '')}">☎ Contact</a>` : ''}</div>`; }).join('')}</div>` : '<div class="empty-state">No workers assigned to this project yet.</div>'}`;
       document.querySelector('.main-content .content-wrap')?.appendChild(panel);
     }
     window.appendProjectWorkers = appendProjectWorkers;
@@ -531,7 +515,7 @@
         workerAvatar.replaceWith(workerPhoto);
       }
       document.querySelectorAll('.worker-projects-heading + .client-project-list .client-project-row').forEach((row, index) => { const assignment = assignedProjects[index]; row.innerHTML = `<span><strong>${assignment.name}</strong><small>${assignment.position}</small></span>`; });
-      const escapeWorkerText = value => String(value ?? 'Not recorded').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+      const escapeWorkerText = value => String(value || 'Not recorded').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
       const employmentPanel = document.createElement('section');
       employmentPanel.className = 'panel worker-record-details';
       employmentPanel.innerHTML = `<div class="panel-header"><div><h2>Employment record</h2><p>Current status and worker details</p></div><span class="status ${worker.status === 'Inactive' ? 'status-review' : 'status-progress'}">${escapeWorkerText(worker.status || 'Active')}</span></div><div class="worker-info-list"><div><span>Address</span><strong>${escapeWorkerText(worker.address)}</strong></div><div><span>Employment type</span><strong>${escapeWorkerText(worker.employmentType)}</strong></div><div><span>Date hired</span><strong>${worker.dateHired ? new Date(worker.dateHired).toLocaleDateString() : 'Not recorded'}</strong></div><div><span>Emergency contact</span><strong>${escapeWorkerText(worker.emergencyContactName)} · ${escapeWorkerText(worker.emergencyContactPhone)}</strong></div><div><span>ID / document</span><strong>${escapeWorkerText(worker.idDocumentType)} · ${escapeWorkerText(worker.idDocumentNumber)}</strong></div><div><span>Attendance</span><strong>${escapeWorkerText(worker.attendanceStatus)}</strong></div><div><span>Attendance notes</span><strong>${escapeWorkerText(worker.attendanceNotes)}</strong></div><div><span>Work hours</span><strong>${Number(worker.workHours) || 0}</strong></div><div><span>Amount owed</span><strong>${money(Number(worker.amountOwed) || 0)}</strong></div></div>`;
@@ -550,10 +534,10 @@
       const assignments = projects.flatMap(project => (project.workerAssignments || [])
         .filter(assignment => (assignment.Worker || assignment.worker)?.workerNumber === worker.workerNumber)
         .map(assignment => ({ project, assignment })));
-      const escapeText = value => String(value ?? 'Not recorded').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+      const escapeText = value => String(value || 'Not recorded').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
       const phone = worker.phone || worker.Phone || '';
       const initials = (worker.fullName || worker.FullName || 'Worker').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
-      document.getElementById('app-content').innerHTML = `<div class="view-title"><div><div class="eyebrow">WORKER PROFILE</div><h1>${escapeText(worker.fullName || worker.FullName)}</h1><p>${escapeText(worker.workerNumber)} · ${escapeText(worker.skill || worker.Skill || 'Skill not specified')}</p></div><div><button class="button button-primary" type="button" data-edit-worker="${worker.id || worker.Id || worker.workerNumber || worker.WorkerNumber}">Edit worker</button> <button class="button button-ghost" id="back-to-workers">← Back to workers</button></div></div><div class="worker-detail-grid"><section class="panel worker-contact-panel"><div class="avatar avatar-dark">${escapeText(initials)}</div><h2>${escapeText(worker.fullName || worker.FullName)}</h2><p>${escapeText(worker.skill || worker.Skill || 'Skill not specified')}</p><p>${escapeText(phone || 'No phone number recorded')}</p><p>${money(Number(worker.rate ?? worker.workerAmount) || 0)} · ${escapeText(worker.ratePeriod || worker.paymentCondition || 'Daily')}</p>${phone ? `<div class="worker-contact-actions"><a class="button button-primary" href="tel:${escapeText(phone.replace(/[^+\d]/g, ''))}">Call worker</a><a class="button button-ghost" target="_blank" rel="noopener" href="https://wa.me/${escapeText(phone.replace(/\D/g, ''))}">WhatsApp</a></div>` : ''}</section><section class="panel"><div class="panel-header"><div><h2>Assigned projects</h2><p>Projects this worker is currently assigned to.</p></div><strong>${assignments.length}</strong></div><div class="worker-assigned-projects">${assignments.length ? assignments.map(({ project, assignment }) => `<button class="client-project-row" type="button" data-client-project="${escapeText(project.id)}"><span><strong>${escapeText(project.name)}</strong><small>${escapeText(assignment.Position || assignment.position || 'Position not recorded')} · ${escapeText(project.id)}</small></span></button>`).join('') : '<div class="empty-state">No project assignments recorded.</div>'}</div></section></div><section class="panel worker-record-details"><div class="panel-header"><div><h2>Worker information</h2><p>Employment and contact details.</p></div><span class="status ${worker.status === 'Inactive' ? 'status-review' : 'status-progress'}">${escapeText(worker.status || 'Active')}</span></div><div class="worker-info-list"><div><span>Address</span><strong>${escapeText(worker.address)}</strong></div><div><span>Employment type</span><strong>${escapeText(worker.employmentType)}</strong></div><div><span>Date hired</span><strong>${worker.dateHired ? new Date(worker.dateHired).toLocaleDateString() : 'Not recorded'}</strong></div><div><span>Emergency contact</span><strong>${escapeText(worker.emergencyContactName)} · ${escapeText(worker.emergencyContactPhone)}</strong></div><div><span>ID / document</span><strong>${escapeText(worker.idDocumentType)} · ${escapeText(worker.idDocumentNumber)}</strong></div><div><span>Attendance</span><strong>${escapeText(worker.attendanceStatus)}</strong></div><div><span>Work hours</span><strong>${Number(worker.workHours) || 0}</strong></div><div><span>Amount owed</span><strong>${money(Number(worker.amountOwed) || 0)}</strong></div></div></section>`;
+      document.getElementById('app-content').innerHTML = `<div class="view-title"><div><div class="eyebrow">WORKER PROFILE</div><h1>${escapeText(worker.fullName || worker.FullName)}</h1><p>${escapeText(worker.workerNumber)} · ${escapeText(worker.skill || worker.Skill || 'Skill not specified')}</p></div><div><button class="button button-primary" type="button" data-edit-worker="${worker.id || worker.Id || worker.workerNumber || worker.WorkerNumber}">Edit worker</button> <button class="button button-ghost" id="back-to-workers">← Back to workers</button></div></div><div class="worker-detail-grid"><section class="panel worker-contact-panel"><div class="avatar avatar-dark">${escapeText(initials)}</div><h2>${escapeText(worker.fullName || worker.FullName)}</h2><p>${escapeText(worker.skill || worker.Skill || 'Skill not specified')}</p>      <p>${escapeText(phone || 'No phone number recorded')}</p><p>${money(Number(worker.rate || worker.workerAmount) || 0)} · ${escapeText(worker.ratePeriod || worker.paymentCondition || 'Daily')}</p>${phone ? `<div class="worker-contact-actions"><a class="button button-primary" href="tel:${escapeText(phone.replace(/[^+\d]/g, ''))}">Call worker</a><a class="button button-ghost" target="_blank" rel="noopener" href="https://wa.me/${escapeText(phone.replace(/\D/g, ''))}">WhatsApp</a></div>` : ''}</section><section class="panel"><div class="panel-header"><div><h2>Assigned projects</h2><p>Projects this worker is currently assigned to.</p></div><strong>${assignments.length}</strong></div><div class="worker-assigned-projects">${assignments.length ? assignments.map(({ project, assignment }) => `<button class="client-project-row" type="button" data-client-project="${escapeText(project.id)}"><span><strong>${escapeText(project.name)}</strong><small>${escapeText(assignment.Position || assignment.position || 'Position not recorded')} · ${escapeText(project.id)}</small></span></button>`).join('') : '<div class="empty-state">No project assignments recorded.</div>'}</div></section></div><section class="panel worker-record-details"><div class="panel-header"><div><h2>Worker information</h2><p>Employment and contact details.</p></div><span class="status ${worker.status === 'Inactive' ? 'status-review' : 'status-progress'}">${escapeText(worker.status || 'Active')}</span></div><div class="worker-info-list"><div><span>Address</span><strong>${escapeText(worker.address)}</strong></div><div><span>Employment type</span><strong>${escapeText(worker.employmentType)}</strong></div><div><span>Date hired</span><strong>${worker.dateHired ? new Date(worker.dateHired).toLocaleDateString() : 'Not recorded'}</strong></div><div><span>Emergency contact</span><strong>${escapeText(worker.emergencyContactName)} · ${escapeText(worker.emergencyContactPhone)}</strong></div><div><span>ID / document</span><strong>${escapeText(worker.idDocumentType)} · ${escapeText(worker.idDocumentNumber)}</strong></div><div><span>Attendance</span><strong>${escapeText(worker.attendanceStatus)}</strong></div><div><span>Work hours</span><strong>${Number(worker.workHours) || 0}</strong></div><div><span>Amount owed</span><strong>${money(Number(worker.amountOwed) || 0)}</strong></div></div></section>`;
       const photo = document.querySelector('.worker-contact-panel .avatar');
       if (worker.photoDataUrl?.startsWith('data:image/jpeg;base64,') && photo) {
         const image = document.createElement('img');
@@ -642,16 +626,16 @@
       const selectedWorker = [...workers, ...projectWorkers].find(item => String(item.workerNumber || item.WorkerNumber) === String(workerNumber));
       let worker = selectedWorker && {
         ...selectedWorker,
-        id: selectedWorker.id ?? selectedWorker.Id,
+        id: selectedWorker.id || selectedWorker.Id,
         workerNumber: selectedWorker.workerNumber || selectedWorker.WorkerNumber,
         fullName: selectedWorker.fullName || selectedWorker.FullName,
-        amountOwed: selectedWorker.amountOwed ?? selectedWorker.AmountOwed,
+        amountOwed: selectedWorker.amountOwed || selectedWorker.AmountOwed,
         phone: selectedWorker.phone || selectedWorker.Phone || '',
         address: selectedWorker.address || selectedWorker.Address || '',
         skill: selectedWorker.skill || selectedWorker.Skill || '',
         position: selectedWorker.position || selectedWorker.Position || '',
         employmentType: selectedWorker.employmentType || selectedWorker.EmploymentType || '',
-        rate: selectedWorker.rate ?? selectedWorker.Rate,
+        rate: selectedWorker.rate || selectedWorker.Rate,
         ratePeriod: selectedWorker.ratePeriod || selectedWorker.RatePeriod || '',
         dateHired: selectedWorker.dateHired || selectedWorker.DateHired || ''
       };
@@ -688,21 +672,21 @@
         const refreshedWorkers = await workersResponse.json();
         window.setWorkerRecords?.(refreshedWorkers);
         const refreshedWorker = refreshedWorkers.find(item =>
-          String(item.id ?? item.Id) === String(worker.id) ||
+          String(item.id || item.Id) === String(worker.id) ||
           String(item.workerNumber || item.WorkerNumber) === String(worker.workerNumber)
         );
         if (!refreshedWorker) throw new Error('The selected worker could not be found after updating their pay.');
         worker = Object.assign(worker, refreshedWorker, {
-          id: refreshedWorker.id ?? refreshedWorker.Id,
+          id: refreshedWorker.id || refreshedWorker.Id,
           workerNumber: refreshedWorker.workerNumber || refreshedWorker.WorkerNumber,
           fullName: refreshedWorker.fullName || refreshedWorker.FullName,
-          amountOwed: refreshedWorker.amountOwed ?? refreshedWorker.AmountOwed,
+          amountOwed: refreshedWorker.amountOwed || refreshedWorker.AmountOwed,
           phone: refreshedWorker.phone || refreshedWorker.Phone || '',
           address: refreshedWorker.address || refreshedWorker.Address || '',
           skill: refreshedWorker.skill || refreshedWorker.Skill || '',
           position: refreshedWorker.position || refreshedWorker.Position || '',
           employmentType: refreshedWorker.employmentType || refreshedWorker.EmploymentType || '',
-          rate: refreshedWorker.rate ?? refreshedWorker.Rate,
+          rate: refreshedWorker.rate || refreshedWorker.Rate,
           ratePeriod: refreshedWorker.ratePeriod || refreshedWorker.RatePeriod || '',
           dateHired: refreshedWorker.dateHired || refreshedWorker.DateHired || ''
         });
@@ -712,7 +696,7 @@
         const balanceResponse = await fetch(`${API_BASE}/company-balance`);
         if (balanceResponse.ok) {
           const balanceRecord = await balanceResponse.json();
-          mainBalance = Number(balanceRecord.amount ?? balanceRecord.Amount) || 0;
+          mainBalance = Number(balanceRecord.amount || balanceRecord.Amount) || 0;
         } else {
           mainBalance = Number(window.companyBalance?.amount) || 0;
         }
@@ -743,7 +727,7 @@
         workerProjectNames.includes(project.name) ||
         (project.workerAssignments || []).some(assignment => {
           const assignedWorker = assignment.Worker || assignment.worker || {};
-          return String(assignment.WorkerId ?? assignment.workerId ?? assignedWorker.id ?? assignedWorker.Id ?? '') === String(worker.id) ||
+          return String(assignment.WorkerId || assignment.workerId || assignedWorker.id || assignedWorker.Id || '') === String(worker.id) ||
             String(assignedWorker.workerNumber || assignedWorker.WorkerNumber || '') === String(worker.workerNumber);
         })
       );
@@ -762,7 +746,7 @@
     }
     function closeWorkerPaymentModal() { document.getElementById('worker-payment-modal-backdrop').hidden = true; }
     function updateWorkerPaymentBalance(worker, form) {
-      const totalOwed = Number(worker.amountOwed ?? worker.AmountOwed) || 0;
+      const totalOwed = Number(worker.amountOwed || worker.AmountOwed) || 0;
       const amount = Number(form.elements.amount.value) || 0;
       form.elements.totalOwed.value = totalOwed.toFixed(2);
       form.elements.balanceAfter.value = Math.max(0, totalOwed - amount).toFixed(2);
@@ -788,28 +772,28 @@
         }
         saved = await response.json(); payment.id = saved.id; payment.receiptNumber = saved.receiptNumber; payment.project = { name: project.name };
       } catch (error) { window.alert(error.message || 'Payment could not be saved. Check the API connection and try again.'); return; }
-      worker.amountOwed = Number(saved.workerBalanceAfter ?? saved.WorkerBalanceAfter ?? Math.max(0, Number(worker.amountOwed) - payment.amount));
+      worker.amountOwed = Number(saved.workerBalanceAfter || saved.WorkerBalanceAfter || Math.max(0, Number(worker.amountOwed) - payment.amount));
       const currentWorkerRecord = workers.find(item =>
-        String(item.id ?? item.Id) === String(worker.id) ||
+        String(item.id || item.Id) === String(worker.id) ||
         String(item.workerNumber || item.WorkerNumber) === String(worker.workerNumber)
       );
       if (currentWorkerRecord) {
         currentWorkerRecord.amountOwed = worker.amountOwed;
         currentWorkerRecord.AmountOwed = worker.amountOwed;
       }
-      mainBalance = Number(saved.mainBalanceAfter ?? saved.MainBalanceAfter ?? (mainBalance - payment.amount));
+      mainBalance = Number(saved.mainBalanceAfter || saved.MainBalanceAfter || (mainBalance - payment.amount));
       window.companyBalance = { amount: mainBalance };
       document.querySelectorAll('[data-main-balance]').forEach(balance => { balance.textContent = money(mainBalance); });
-      payment.workerBalanceBefore = Number(saved.workerBalanceBefore ?? saved.WorkerBalanceBefore ?? 0);
-      payment.workerBalanceAfter = Number(saved.workerBalanceAfter ?? saved.WorkerBalanceAfter ?? worker.amountOwed);
-      payment.mainBalanceBefore = Number(saved.mainBalanceBefore ?? saved.MainBalanceBefore ?? 0);
-      payment.mainBalanceAfter = Number(saved.mainBalanceAfter ?? saved.MainBalanceAfter ?? mainBalance);
+      payment.workerBalanceBefore = Number(saved.workerBalanceBefore || saved.WorkerBalanceBefore || 0);
+      payment.workerBalanceAfter = Number(saved.workerBalanceAfter || saved.WorkerBalanceAfter || worker.amountOwed);
+      payment.mainBalanceBefore = Number(saved.mainBalanceBefore || saved.MainBalanceBefore || 0);
+      payment.mainBalanceAfter = Number(saved.mainBalanceAfter || saved.MainBalanceAfter || mainBalance);
       payment.project = { name: project.name };
       dashboardWorkerPayments = [payment, ...dashboardWorkerPayments];
       workerPayments.unshift(payment); window.workerPayments = workerPayments;
       closeWorkerPaymentModal(); showWorkerReceipt(payment); openWorkerDetail(worker.workerNumber);
     }
-    function showWorkerReceipt(payment) { document.getElementById('worker-receipt-content').innerHTML = `<div class="receipt-brand"><div class="modal-eyebrow">SMART CONSTRUCTION HUB</div><h2 id="worker-receipt-title">Worker payment receipt</h2><span>Official digital record</span></div><div class="receipt-meta"><div><span>Receipt number</span><strong>${payment.receiptNumber}</strong></div><div><span>Date and time</span><strong>${new Date(payment.paymentDate).toLocaleString()}</strong></div></div><div class="receipt-party"><div><span>Paid to</span><strong>${payment.worker?.fullName || payment.workerName}</strong></div><div><span>Project</span><strong>${payment.project?.name || payment.projectName}</strong></div><div><span>Payment method</span><strong>${payment.paymentMethod || 'Not specified'}</strong></div></div><div class="receipt-total"><span>Amount paid</span><strong>${money(Number(payment.amount))}</strong></div><div class="receipt-party"><div><span>Worker balance after payment</span><strong>${money(Number(payment.workerBalanceAfter ?? payment.WorkerBalanceAfter ?? 0))}</strong></div><div><span>Main balance after payment</span><strong>${money(Number(payment.mainBalanceAfter ?? payment.MainBalanceAfter ?? 0))}</strong></div></div>${payment.notes ? `<p class="receipt-note">Note: ${payment.notes}</p>` : ''}<p class="receipt-thanks">Payment recorded successfully.</p>`; const copyButton = document.getElementById('worker-receipt-copy-view'); copyButton.hidden = !payment.receiptCopyFileName; copyButton.onclick = () => window.openReceiptCopy?.(payment, 'worker'); document.getElementById('worker-receipt-modal-backdrop').hidden = false; }
+    function showWorkerReceipt(payment) { document.getElementById('worker-receipt-content').innerHTML = `<div class="receipt-brand"><div class="modal-eyebrow">SMART CONSTRUCTION HUB</div><h2 id="worker-receipt-title">Worker payment receipt</h2><span>Official digital record</span></div><div class="receipt-meta"><div><span>Receipt number</span><strong>${payment.receiptNumber}</strong></div><div><span>Date and time</span><strong>${new Date(payment.paymentDate).toLocaleString()}</strong></div></div><div class="receipt-party"><div><span>Paid to</span><strong>${payment.worker?.fullName || payment.workerName}</strong></div><div><span>Project</span><strong>${payment.project?.name || payment.projectName}</strong></div><div><span>Payment method</span><strong>${payment.paymentMethod || 'Not specified'}</strong></div></div><div class="receipt-total"><span>Amount paid</span><strong>${money(Number(payment.amount))}</strong></div><div class="receipt-party"><div><span>Worker balance after payment</span><strong>${money(Number(payment.workerBalanceAfter || payment.WorkerBalanceAfter || 0))}</strong></div><div><span>Main balance after payment</span><strong>${money(Number(payment.mainBalanceAfter || payment.MainBalanceAfter || 0))}</strong></div></div>${payment.notes ? `<p class="receipt-note">Note: ${payment.notes}</p>` : ''}<p class="receipt-thanks">Payment recorded successfully.</p>`; const copyButton = document.getElementById('worker-receipt-copy-view'); copyButton.hidden = !payment.receiptCopyFileName; copyButton.onclick = () => window.openReceiptCopy?.(payment, 'worker'); document.getElementById('worker-receipt-modal-backdrop').hidden = false; }
     window.showWorkerReceipt = showWorkerReceipt;
     window.openWorkerPaymentModal = openWorkerPaymentModal;
     function closeWorkerReceipt() { document.getElementById('worker-receipt-modal-backdrop').hidden = true; }

@@ -1,71 +1,7 @@
-const API_BASE_URL = window.SCH_API_BASE_URL || 'http://localhost:5050/api';
+﻿const API_BASE_URL = window.SCH_API_BASE_URL || 'http://localhost:5050/api';
 const API_BASE = API_BASE_URL;
 let databaseConnected = false;
-let projects = [
-  {
-    id: 'PRJ-024',
-    name: 'Willow Creek Residence',
-    client: 'John Doe',
-    type: 'New construction',
-    location: 'Sinkor, Monrovia',
-    status: 'In progress',
-    amount: 25000,
-    paid: 14800,
-    progress: 62,
-    progressReports: [
-      { date: '2026-09-08', percent: 18, summary: 'Site cleared and foundation trenching completed.' },
-      { date: '2026-09-10', percent: 34, summary: 'Concrete footing and reinforcement work completed.' },
-      { date: '2026-09-12', percent: 62, summary: 'Block wall construction is progressing on schedule.' }
-    ]
-  },
-  {
-    id: 'PRJ-023',
-    name: 'Mason Street Renovation',
-    client: 'Amara Mensah',
-    type: 'Renovation',
-    location: 'Paynesville, Montserrado County',
-    status: 'In progress',
-    amount: 12600,
-    paid: 8100,
-    progress: 48,
-    progressReports: [
-      { date: '2026-09-06', percent: 15, summary: 'Demolition and material sorting completed.' },
-      { date: '2026-09-09', percent: 32, summary: 'Plumbing rerouting and wall finishing started.' },
-      { date: '2026-09-12', percent: 48, summary: 'Renovation work is advancing steadily.' }
-    ]
-  },
-  {
-    id: 'PRJ-022',
-    name: 'Kofi Roof Replacement',
-    client: 'David Kimani',
-    type: 'Roofing',
-    location: 'Gbarnga, Bong County',
-    status: 'Awaiting review',
-    amount: 8400,
-    paid: 8400,
-    progress: 91,
-    progressReports: [
-      { date: '2026-09-04', percent: 52, summary: 'Roof framing and sheet placement are finished.' },
-      { date: '2026-09-11', percent: 91, summary: 'Final waterproofing and finishing are almost complete.' }
-    ]
-  },
-  {
-    id: 'PRJ-021',
-    name: 'Palm Grove Interiors',
-    client: 'Sarah Owusu',
-    type: 'Interior finishing',
-    location: 'Buchanan, Grand Bassa County',
-    status: 'Complete',
-    amount: 18900,
-    paid: 18900,
-    progress: 100,
-    progressReports: [
-      { date: '2026-09-05', percent: 40, summary: 'Interior trim and finishing started in the main rooms.' },
-      { date: '2026-09-10', percent: 82, summary: 'Final paint and cabinetry work nearly completed.' },
-      { date: '2026-09-13', percent: 100, summary: 'Project completed and client walkthrough scheduled.' }
-    ]
-  }
-];
+let projects = [];
 
 const createdProjectsStorageKey = 'smart-construction-hub-created-projects';
 const projectContactsStorageKey = 'smart-construction-hub-project-contacts';
@@ -84,13 +20,8 @@ const builtInProjectIds = new Set(projects.map(project => project.id));
 async function apiRequest(path, options = {}) {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
-    credentials: 'include',
     headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
   });
-  if (response.status === 401) {
-    lockAdminWorkspace();
-    throw new Error('Your session expired. Sign in again to continue.');
-  }
   if (!response.ok) {
     const detail = await response.text();
     throw new Error(detail || `API request failed (${response.status})`);
@@ -127,8 +58,7 @@ async function openReceiptCopy(payment, kind) {
       blob = new Blob([bytes], { type: payment.receiptCopyContentType || 'application/octet-stream' });
     } else {
       const route = kind === 'worker' ? 'worker-payments' : 'payments';
-      const response = await fetch(`${API_BASE_URL}/${route}/${payment.id}/receipt-copy`, { credentials: 'include' });
-      if (response.status === 401) lockAdminWorkspace();
+      const response = await fetch(`${API_BASE_URL}/${route}/${payment.id}/receipt-copy`);
       if (!response.ok) throw new Error('The uploaded receipt copy could not be loaded.');
       blob = await response.blob();
     }
@@ -146,6 +76,11 @@ window.openReceiptCopy = openReceiptCopy;
 
 async function loadProjectsFromDatabase() {
   const records = await apiRequest('/projects');
+  const databaseStatus = document.getElementById('database-status');
+  if (databaseStatus) {
+    databaseStatus.querySelector('strong').textContent = 'Database connected';
+    databaseStatus.querySelector('span').textContent = 'Saving real records';
+  }
   projects = records.map(record => {
     const paid = (record.payments || []).reduce((total, payment) => total + Number(payment.amount || 0), 0);
     return {
@@ -286,12 +221,7 @@ try {
   console.warn('Activity read status could not be restored.', error);
 }
 
-const recentActivities = [
-  { icon: '↗', title: 'Payment received from John Doe', detail: '$4,500 · Willow Creek Residence · 2 hours ago' },
-  { icon: '≡', iconClass: 'orange', title: 'Estimate sent for approval', detail: 'Willow Creek Residence · Yesterday' },
-  { icon: '▤', iconClass: 'yellow', title: 'Low stock alert', detail: '2×4 Timber is below reorder level · Yesterday' },
-  { icon: '□', title: 'Contract uploaded', detail: 'Mason Street Renovation · Sep 08' }
-];
+const recentActivities = [];
 
 function renderActivityList() {
   return `<div class="activity-list">${recentActivities.map(activity => `
@@ -305,7 +235,7 @@ function renderActivityList() {
 function renderActivityMenu() {
   return `
     <div class="activity-menu-wrap">
-      <button class="text-button activity-menu-button" type="button" aria-label="Activity options" aria-haspopup="menu" aria-expanded="false" aria-controls="activity-actions-menu" data-activity-menu-toggle>•••</button>
+      <button class="text-button activity-menu-button" type="button" aria-label="Activity options" aria-haspopup="menu" aria-expanded="false" aria-controls="activity-actions-menu" data-activity-menu-toggle>...</button>
       <div class="activity-actions-menu" id="activity-actions-menu" role="menu" hidden>
         <button type="button" role="menuitem" data-activity-action="view">View all activity</button>
         <button type="button" role="menuitem" data-activity-action="read"${allActivityRead ? ' disabled' : ''}>Mark all as read</button>
@@ -376,9 +306,9 @@ try {
       const edit = savedClientEdits[project.id];
       if (!edit) return;
       project.client = edit.client || project.client;
-      project.clientPhone = edit.clientPhone ?? project.clientPhone;
-      project.whatsapp = edit.whatsapp ?? project.whatsapp;
-      project.clientEmail = edit.clientEmail ?? project.clientEmail;
+      project.clientPhone = edit.clientPhone || project.clientPhone;
+      project.whatsapp = edit.whatsapp || project.whatsapp;
+      project.clientEmail = edit.clientEmail || project.clientEmail;
     });
   }
 } catch (error) {
@@ -521,7 +451,7 @@ function estimatePdfRow(documentRecord) {
 
 async function renderEstimatePdfList(container, emptyMessage) {
   if (!container) return;
-  container.innerHTML = '<div class="empty-state">Loading uploaded estimate PDFs…</div>';
+  container.innerHTML = '<div class="empty-state">Loading uploaded estimate PDFs...</div>';
   try {
     const documents = await getEstimatePdfs();
     container.innerHTML = documents.length
@@ -612,7 +542,7 @@ function buildProjectProgressShareText(project, overrideReport = null) {
   const reports = getProjectReports(project);
   const allReports = overrideReport && !reports.some(report => report.reportNo && report.reportNo === overrideReport.reportNo) ? [...reports, overrideReport] : reports;
   const lines = [
-    'SMART CONSTRUCTION HUB — DAILY PROGRESS REPORT',
+    'SMART CONSTRUCTION HUB - DAILY PROGRESS REPORT',
     `Project: ${project.name}`,
     `Client: ${project.client}`,
     `Location: ${project.location}`,
@@ -621,7 +551,7 @@ function buildProjectProgressShareText(project, overrideReport = null) {
   ];
 
   allReports.forEach(report => {
-    lines.push(`${report.reportNo || 'Progress update'} · ${report.date} · ${report.percent}% complete`);
+    lines.push(`${report.reportNo || 'Progress update'}  -  ${report.date}  -  ${report.percent}% complete`);
     if (report.weather) lines.push(`Weather: ${report.weather}`);
     if (report.workingHours) lines.push(`Working hours: ${report.workingHours}`);
     if (report.workforce) {
@@ -633,7 +563,7 @@ function buildProjectProgressShareText(project, overrideReport = null) {
     if (report.scheduleStatus) lines.push(`Status: ${report.scheduleStatus}`);
     if (report.activities?.length) {
       lines.push('Work area progress:');
-      report.activities.forEach(activity => lines.push(`- ${activity.activity}: ${activity.percentComplete || 0}% · ${activity.status || 'In progress'}`));
+      report.activities.forEach(activity => lines.push(`- ${activity.activity}: ${activity.percentComplete || 0}%  -  ${activity.status || 'In progress'}`));
     }
     if (report.materials?.length) {
       lines.push('Materials used:');
@@ -649,7 +579,7 @@ function buildProjectProgressShareText(project, overrideReport = null) {
     if (report.defects) lines.push(`Problems/defects: ${report.defects}`);
     if (report.tomorrowPlan) lines.push(`Tomorrow's plan: ${report.tomorrowPlan}`);
     if (report.photos?.length) lines.push(`Photos: ${report.photos.map(photo => photo.caption || photo.name).join('; ')}`);
-    if (report.approvals) lines.push(`Prepared by ${report.approvals.preparedBy || '—'} · Checked by ${report.approvals.checkedBy || '—'} · Approved by ${report.approvals.approvedBy || '—'}`);
+    if (report.approvals) lines.push(`Prepared by ${report.approvals.preparedBy || '-'}  -  Checked by ${report.approvals.checkedBy || '-'}  -  Approved by ${report.approvals.approvedBy || '-'}`);
     lines.push('');
   });
 
@@ -720,7 +650,7 @@ function renderProjectRows(items) {
     <tr data-project="${project.id}">
       <td>
         <strong class="project-name">${project.name}</strong>
-        <span class="project-client">${project.id} · ${project.client}</span>
+        <span class="project-client">${project.id}  -  ${project.client}</span>
       </td>
       <td>${project.type}<span class="project-client">${project.location}</span></td>
       <td><span class="status ${statusClass(project.status)}">${project.status}</span></td>
@@ -737,30 +667,34 @@ function renderProjectRows(items) {
 
 function overview() {
   if (dashboardClockTimer) clearInterval(dashboardClockTimer);
-  const paymentChart = renderPaymentChart();
+  const outstanding = projects.reduce((sum, project) =>
+    sum + Math.max(0, (Number(project.amount) || 0) - (Number(project.paid) || 0)), 0);
+  const now = new Date();
+  const paymentsThisMonth = (Array.isArray(payments) ? payments : []).reduce((sum, payment) => {
+    const date = new Date(payment.paymentDate);
+    return sum + (date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear()
+      ? Number(payment.amount) || 0
+      : 0);
+  }, 0);
   content.innerHTML = `
     <div class="page-heading">
       <div>
-        <div class="eyebrow"><span id="dashboard-date"></span> · <span id="dashboard-time"></span></div>
+        <div class="eyebrow"><span id="dashboard-date"></span>  -  <span id="dashboard-time"></span></div>
         <h1 id="dashboard-greeting"></h1>
         <p>Here is the pulse of your construction business today.</p>
       </div>
-      <button class="button button-primary" data-view-link="projects">＋ View projects <span>→</span></button>
+      <button class="button button-primary" data-view-link="projects">+ View projects <span>-></span></button>
     </div>
     <div class="dashboard-grid">
-      <div class="metric"><div class="metric-label">Active projects <span class="metric-icon">▱</span></div><strong>${projects.filter(project => project.status !== 'Complete').length}</strong><div class="metric-foot">Projects in progress</div></div>
-      <div class="metric metric-orange"><div class="metric-label">Total outstanding <span class="metric-icon">◒</span></div><strong>$18,450</strong><div class="metric-foot"><span class="positive">↓ 8.4%</span> from last month</div></div>
-      <div class="metric metric-yellow"><div class="metric-label">Payments this month <span class="metric-icon">↗</span></div><strong>$9,250</strong><div class="metric-foot"><span class="positive">↑ 12.6%</span> from last month</div></div>
+      <div class="metric"><div class="metric-label">Active projects <span class="metric-icon">></span></div><strong>${projects.filter(project => project.status !== 'Complete').length}</strong><div class="metric-foot">Projects in progress</div></div>
+      <div class="metric metric-orange"><div class="metric-label">Total outstanding <span class="metric-icon">o</span></div><strong>${money(outstanding)}</strong><div class="metric-foot">Across open projects</div></div>
+      <div class="metric metric-yellow"><div class="metric-label">Payments this month <span class="metric-icon">$</span></div><strong>${money(paymentsThisMonth)}</strong><div class="metric-foot">Client payments received</div></div>
       <div class="metric"><div class="metric-label">Main balance</div><strong data-main-balance>${money(Number(window.companyBalance?.amount) || 0)}</strong><div class="metric-foot">Client receipts less worker payments</div></div>
-      <div class="metric"><div class="metric-label">Inventory items <span class="metric-icon">▤</span></div><strong>143</strong><div class="metric-foot">8 items need restocking</div></div>
+      <div class="metric"><div class="metric-label">Inventory items <span class="metric-icon">*</span></div><strong>0</strong><div class="metric-foot">No inventory items recorded</div></div>
     </div>
-    <section class="panel dashboard-chart-panel">
-      <div class="panel-header"><div><h2>Cash flow</h2><p>Client receipts and worker payments over the last 6 months</p></div><div class="chart-legend"><span><i class="chart-legend-in"></i>Received</span><span><i class="chart-legend-out"></i>Paid to workers</span></div></div>
-      ${paymentChart}
-    </section>
     <div class="lower-grid">
       <section class="panel">
-        <div class="panel-header"><div><h2>Active projects</h2><p>Track the work currently moving forward.</p></div><button class="text-button" data-view-link="projects">View all →</button></div>
+        <div class="panel-header"><div><h2>Active projects</h2><p>Track the work currently moving forward.</p></div><button class="text-button" data-view-link="projects">View all -></button></div>
         <table class="project-table"><thead><tr><th>Project</th><th>Type & location</th><th>Status</th><th>Contract value</th><th>Progress</th></tr></thead><tbody>${renderProjectRows(projects)}</tbody></table>
       </section>
       <section class="panel">
@@ -771,43 +705,6 @@ function overview() {
   `;
   renderDashboardDateTime();
   dashboardClockTimer = setInterval(renderDashboardDateTime, 60_000);
-}
-
-function renderPaymentChart() {
-  const now = new Date();
-  const months = Array.from({ length: 6 }, (_, index) => new Date(now.getFullYear(), now.getMonth() - 5 + index, 1));
-  const buckets = months.map(date => ({ date, received: 0, paid: 0 }));
-  const addPayment = (payment, key) => {
-    const date = new Date(payment.paymentDate || payment.PaymentDate);
-    const bucket = buckets.find(item => item.date.getFullYear() === date.getFullYear() && item.date.getMonth() === date.getMonth());
-    if (bucket) bucket[key] += Number(payment.amount ?? payment.Amount) || 0;
-  };
-  (Array.isArray(payments) ? payments : []).forEach(payment => addPayment(payment, 'received'));
-  (Array.isArray(dashboardWorkerPayments) ? dashboardWorkerPayments : window.workerPayments || []).forEach(payment => addPayment(payment, 'paid'));
-
-  const max = Math.max(1, ...buckets.flatMap(item => [item.received, item.paid]));
-  const chartWidth = 720;
-  const chartHeight = 220;
-  const top = 16;
-  const bottom = 184;
-  const chartRange = bottom - top;
-  const groupWidth = chartWidth / buckets.length;
-  const barWidth = 26;
-  const bars = buckets.map((item, index) => {
-    const center = groupWidth * index + groupWidth / 2;
-    const receivedHeight = item.received / max * chartRange;
-    const paidHeight = item.paid / max * chartRange;
-    const xReceived = center - barWidth - 3;
-    const xPaid = center + 3;
-    const label = item.date.toLocaleDateString(undefined, { month: 'short' });
-    return `<rect class="cashflow-bar received" x="${xReceived}" y="${bottom - receivedHeight}" width="${barWidth}" height="${receivedHeight}" rx="4"><title>${label}: received ${money(item.received)}</title></rect><rect class="cashflow-bar paid" x="${xPaid}" y="${bottom - paidHeight}" width="${barWidth}" height="${paidHeight}" rx="4"><title>${label}: paid ${money(item.paid)}</title></rect><text class="cashflow-month" x="${center}" y="${chartHeight - 7}" text-anchor="middle">${label}</text>`;
-  }).join('');
-  const grid = [0, 1, 2, 3].map(index => {
-    const y = top + chartRange * index / 3;
-    return `<line class="cashflow-gridline" x1="0" y1="${y}" x2="${chartWidth}" y2="${y}" />`;
-  }).join('');
-  const empty = buckets.every(item => !item.received && !item.paid);
-  return `<div class="cashflow-chart-wrap"><svg class="cashflow-chart" viewBox="0 0 ${chartWidth} ${chartHeight}" role="img" aria-label="Monthly client receipts and worker payments over the last six months">${grid}${bars}</svg>${empty ? '<p class="cashflow-empty">Payment records will appear here when available.</p>' : ''}</div>`;
 }
 
 function activityView() {
@@ -834,7 +731,7 @@ function projectsView() {
         <h1>Projects</h1>
         <p>Every job, client, payment and plan in one connected view.</p>
       </div>
-      <button class="button button-primary" id="add-project-button" type="button">＋ New project</button>
+      <button class="button button-primary" id="add-project-button" type="button">+ New project</button>
     </div>
     <section class="panel view-table-panel">
       <table class="project-table full-table"><thead><tr><th>Project</th><th>Type & location</th><th>Status</th><th>Contract value</th><th>Progress</th></tr></thead><tbody>${renderProjectRows(projects)}</tbody></table>
@@ -859,7 +756,7 @@ function renderClientCards() {
     const contact = client.whatsapp || client.clientPhone || client.clientEmail || 'Contact details not recorded';
     const totalValue = clientProjects.reduce((sum, project) => sum + (Number(project.amount) || 0), 0);
 
-    return `<article class="client-card client-card-interactive"><button class="client-card-open" type="button" data-client-name="${escapeReportHtml(clientName)}"><span class="avatar avatar-dark">${escapeReportHtml(initials)}</span><h3>${escapeReportHtml(clientName)}</h3><p>${escapeReportHtml(locations.join(' · ') || 'Location not recorded')}</p><p>${escapeReportHtml(contact)}</p><div class="client-project"><strong>${clientProjects.length} ${clientProjects.length === 1 ? 'project' : 'projects'}</strong><span>· ${money(totalValue)} total value</span></div><span class="client-open-hint">View client details →</span></button></article>`;
+    return `<article class="client-card client-card-interactive"><button class="client-card-open" type="button" data-client-name="${escapeReportHtml(clientName)}"><span class="avatar avatar-dark">${escapeReportHtml(initials)}</span><h3>${escapeReportHtml(clientName)}</h3><p>${escapeReportHtml(locations.join('  -  ') || 'Location not recorded')}</p><p>${escapeReportHtml(contact)}</p><div class="client-project"><strong>${clientProjects.length} ${clientProjects.length === 1 ? 'project' : 'projects'}</strong><span> -  ${money(totalValue)} total value</span></div><span class="client-open-hint">View client details -></span></button></article>`;
   }).join('')}</div>`;
 }
 
@@ -894,20 +791,20 @@ function openClientDetail(clientName) {
     .sort((a, b) => b.balance - a.balance)[0]?.project;
   const projectRows = clientProjects.map(project => `
     <button class="client-project-row" type="button" data-client-project="${escapeReportHtml(project.id)}">
-      <span><strong>${escapeReportHtml(project.name)}</strong><small>${escapeReportHtml(project.id)} · ${escapeReportHtml(project.type)} · ${escapeReportHtml(project.location)}</small></span>
+      <span><strong>${escapeReportHtml(project.name)}</strong><small>${escapeReportHtml(project.id)}  -  ${escapeReportHtml(project.type)}  -  ${escapeReportHtml(project.location)}</small></span>
       <span class="status ${statusClass(project.status)}">${escapeReportHtml(project.status)}</span>
       <strong>${money(project.amount)}</strong>
-      <span class="client-project-progress">${Math.round(Number(project.progress) || 0)}% complete →</span>
+      <span class="client-project-progress">${Math.round(Number(project.progress) || 0)}% complete -></span>
     </button>
   `).join('');
 
   content.innerHTML = `
-    <div class="view-title"><div><div class="eyebrow">CLIENT PROFILE</div><h1>${escapeReportHtml(clientName)}</h1><p>Client information and all connected projects.</p></div><button class="button button-ghost" data-view-link="clients">← Back to clients</button></div>
+    <div class="view-title"><div><div class="eyebrow">CLIENT PROFILE</div><h1>${escapeReportHtml(clientName)}</h1><p>Client information and all connected projects.</p></div><button class="button button-ghost" data-view-link="clients"><- Back to clients</button></div>
     <div class="client-detail-grid">
       <section class="panel client-contact-panel">
         <div class="avatar avatar-dark">${escapeReportHtml(initials)}</div>
         <h2>${escapeReportHtml(clientName)}</h2>
-        <p>${escapeReportHtml(locations.join(' · ') || 'Location not recorded')}</p>
+        <p>${escapeReportHtml(locations.join('  -  ') || 'Location not recorded')}</p>
         <p>${escapeReportHtml(phone || 'Phone not recorded')}</p>
         <p>${escapeReportHtml(client.clientEmail || 'Email not recorded')}</p>
         <div class="client-contact-actions">
@@ -917,7 +814,7 @@ function openClientDetail(clientName) {
         </div>
       </section>
       <section class="panel client-projects-panel">
-        <div class="panel-header"><div><h2>Projects for ${escapeReportHtml(clientName)}</h2><p>${clientProjects.length} linked ${clientProjects.length === 1 ? 'project' : 'projects'}</p></div><button class="button button-primary" type="button" data-client-add-project="${escapeReportHtml(clientName)}">＋ Add new project</button></div>
+        <div class="panel-header"><div><h2>Projects for ${escapeReportHtml(clientName)}</h2><p>${clientProjects.length} linked ${clientProjects.length === 1 ? 'project' : 'projects'}</p></div><button class="button button-primary" type="button" data-client-add-project="${escapeReportHtml(clientName)}">+ Add new project</button></div>
         <div class="client-summary-metrics"><div><span>Total contract value</span><strong>${money(totalValue)}</strong></div><div><span>Outstanding balance</span><strong>${money(outstanding)}</strong>${projectWithBalance ? `<button class="button button-primary" type="button" data-record-payment="${escapeReportHtml(projectWithBalance.id)}">Record payment</button>` : ''}</div><div><span>Active projects</span><strong>${clientProjects.filter(project => project.status !== 'Complete').length}</strong></div></div>
         <div class="client-project-list">${projectRows}</div>
       </section>
@@ -939,7 +836,7 @@ function openRecordEditForm(kind, record) {
     ['skill', 'Skills', 'text', record.skill || record.Skill || '', false],
     ['position', 'Position', 'text', record.position || record.Position || '', false],
     ['employmentType', 'Employment type', 'text', record.employmentType || record.EmploymentType || '', false],
-    ['rate', 'Pay amount', 'number', record.rate ?? record.Rate ?? 0, true],
+    ['rate', 'Pay amount', 'number', record.rate || record.Rate || 0, true],
     ['ratePeriod', 'Pay frequency', 'text', record.ratePeriod || record.RatePeriod || 'Daily', true],
     ['dateHired', 'Date hired', 'date', String(record.dateHired || record.DateHired || '').slice(0, 10), false],
     ['emergencyContactName', 'Emergency contact name', 'text', record.emergencyContactName || record.EmergencyContactName || '', false],
@@ -947,8 +844,8 @@ function openRecordEditForm(kind, record) {
     ['idDocumentType', 'ID / document type', 'text', record.idDocumentType || record.IdDocumentType || '', false],
     ['idDocumentNumber', 'ID / document number', 'text', record.idDocumentNumber || record.IdDocumentNumber || '', false],
     ['attendanceStatus', 'Attendance status', 'text', record.attendanceStatus || record.AttendanceStatus || 'Not recorded', false],
-    ['workHours', 'Work hours', 'number', record.workHours ?? record.WorkHours ?? 0, false],
-    ['amountOwed', 'Amount owed', 'number', record.amountOwed ?? record.AmountOwed ?? 0, false],
+    ['workHours', 'Work hours', 'number', record.workHours || record.WorkHours || 0, false],
+    ['amountOwed', 'Amount owed', 'number', record.amountOwed || record.AmountOwed || 0, false],
     ['attendanceNotes', 'Attendance notes', 'text', record.attendanceNotes || record.AttendanceNotes || '', false],
     ['status', 'Worker status', 'text', record.status || record.Status || 'Active', true]
   ] : [
@@ -1042,11 +939,11 @@ function localDateString(date = new Date()) {
 }
 
 function workActivityRow(activity = '') {
-  return `<tr data-work-activity-row><td><input name="activity" value="${escapeReportHtml(activity)}" aria-label="Work area" placeholder="e.g. Foundation" /></td><td><div class="dpr-activity-progress"><input name="activityPercent" type="number" min="0" max="100" step="1" value="0" aria-label="Work area progress percentage" /><span>%</span></div></td><td><output data-activity-status>Not started</output></td><td><button class="dpr-remove-row" type="button" aria-label="Remove work area">×</button></td></tr>`;
+  return `<tr data-work-activity-row><td><input name="activity" value="${escapeReportHtml(activity)}" aria-label="Work area" placeholder="e.g. Foundation" /></td><td><div class="dpr-activity-progress"><input name="activityPercent" type="number" min="0" max="100" step="1" value="0" aria-label="Work area progress percentage" /><span>%</span></div></td><td><output data-activity-status>Not started</output></td><td><button class="dpr-remove-row" type="button" aria-label="Remove work area">x</button></td></tr>`;
 }
 
 function escapeReportHtml(value) {
-  return String(value ?? '').replace(/[&<>"']/g, character => ({
+  return String(value || '').replace(/[&<>"']/g, character => ({
     '&': '&amp;',
     '<': '&lt;',
     '>': '&gt;',
@@ -1076,22 +973,22 @@ function openProject(id) {
   const paymentEmail = project.clientEmail || '';
   const paymentScheduleNotice = project.nextPaymentDate && Number(project.amount) > (Number(project.paid) || 0)
     ? `<section class="panel project-payment-notice${paymentDue ? ' project-payment-due' : ''}" role="${paymentDue ? 'alert' : 'status'}">
-        <div><div class="eyebrow">${paymentDue ? 'PAYMENT DUE' : 'UPCOMING PAYMENT'}</div><h2>${paymentDue ? 'Scheduled payment is due' : 'Next payment scheduled'}</h2><p>${money(project.nextPaymentAmount)} due ${new Date(`${project.nextPaymentDate}T00:00:00`).toLocaleDateString()} · Remaining balance ${money(remainingBalance)}.</p></div>
+        <div><div class="eyebrow">${paymentDue ? 'PAYMENT DUE' : 'UPCOMING PAYMENT'}</div><h2>${paymentDue ? 'Scheduled payment is due' : 'Next payment scheduled'}</h2><p>${money(project.nextPaymentAmount)} due ${new Date(`${project.nextPaymentDate}T00:00:00`).toLocaleDateString()}  -  Remaining balance ${money(remainingBalance)}.</p></div>
         ${paymentDue ? `<div class="project-payment-notice-actions"><button class="button button-primary" type="button" data-record-payment="${escapeReportHtml(project.id)}">Record payment</button>${paymentWhatsApp ? `<a class="button button-ghost" target="_blank" rel="noopener" href="https://wa.me/${paymentWhatsApp}?text=${encodeURIComponent(paymentReminderText)}">Notify client on WhatsApp</a>` : ''}${paymentEmail ? `<a class="button button-ghost" href="mailto:${encodeURIComponent(paymentEmail)}?subject=${encodeURIComponent(`Payment due: ${project.name}`)}&body=${encodeURIComponent(paymentReminderText)}">Notify client by email</a>` : ''}</div>` : ''}
       </section>`
     : '';
 
   content.innerHTML = `
-    <div class="view-title"><div><div class="eyebrow">${project.id} · ${project.type.toUpperCase()}</div><h1>${project.name}</h1><p>${project.location} · Client: ${project.client}</p></div><button class="button button-ghost" data-view-link="projects">← Back to projects</button></div>
-    <div class="dashboard-grid"><div class="metric"><div class="metric-label">Contract value</div><strong>${money(project.amount)}</strong><div class="metric-foot">Approved contract</div></div><div class="metric metric-orange">${remainingBalance > 0 ? `<button class="balance-payment-trigger" type="button" data-record-payment="${escapeReportHtml(project.id)}" aria-label="Record payment for ${escapeReportHtml(project.name)}, balance ${escapeReportHtml(money(remainingBalance))}"><span class="metric-label">Balance due</span><strong>${money(remainingBalance)}</strong><span class="metric-foot">Click to record a client payment</span></button>` : `<div class="metric-label">Balance due</div><strong>${money(0)}</strong><div class="metric-foot">Project paid in full</div>`}</div><div class="metric"><button class="metric-progress-trigger project-construction-card" type="button" aria-expanded="false" aria-controls="project-progress-stack"><span class="metric-label">Construction progress</span><strong data-project-progress>${project.progress}%</strong><span class="project-construction-report-meta">${latestProgressReport ? `Latest report${latestProgressReport.reportNo ? ` · ${escapeReportHtml(latestProgressReport.reportNo)}` : ''}${latestProgressReportDate ? ` · ${latestProgressReportDate}` : ''}` : 'No progress report saved yet'}</span><span class="project-construction-track" role="progressbar" aria-label="Project completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${project.progress}"><span style="width:${project.progress}%"></span></span><span class="project-construction-update">${escapeReportHtml(latestProgressReport?.summary || latestProgressReport?.completedWorkItems || 'Save a daily progress report to show the latest construction update here.')}</span>${latestProgressReport?.scheduleStatus ? `<span class="status ${latestProgressReport.scheduleStatus === 'Complete' ? 'status-complete' : 'status-progress'}">${escapeReportHtml(latestProgressReport.scheduleStatus)}</span>` : ''}<span class="metric-foot">Click to view progress reports</span></button></div><div class="metric metric-yellow"><button class="metric-progress-trigger" type="button" data-project-files="${escapeReportHtml(project.id)}" aria-expanded="false" aria-controls="project-files-panel"><span class="metric-label">Connected files</span><strong data-project-file-count>View files</strong><span class="metric-foot">Click to view project files</span></button></div></div>
+    <div class="view-title"><div><div class="eyebrow">${project.id}  -  ${project.type.toUpperCase()}</div><h1>${project.name}</h1><p>${project.location}  -  Client: ${project.client}</p></div><button class="button button-ghost" data-view-link="projects"><- Back to projects</button></div>
+    <div class="dashboard-grid"><div class="metric"><div class="metric-label">Contract value</div><strong>${money(project.amount)}</strong><div class="metric-foot">Approved contract</div></div><div class="metric metric-orange">${remainingBalance > 0 ? `<button class="balance-payment-trigger" type="button" data-record-payment="${escapeReportHtml(project.id)}" aria-label="Record payment for ${escapeReportHtml(project.name)}, balance ${escapeReportHtml(money(remainingBalance))}"><span class="metric-label">Balance due</span><strong>${money(remainingBalance)}</strong><span class="metric-foot">Click to record a client payment</span></button>` : `<div class="metric-label">Balance due</div><strong>${money(0)}</strong><div class="metric-foot">Project paid in full</div>`}</div><div class="metric"><button class="metric-progress-trigger project-construction-card" type="button" aria-expanded="false" aria-controls="project-progress-stack"><span class="metric-label">Construction progress</span><strong data-project-progress>${project.progress}%</strong><span class="project-construction-report-meta">${latestProgressReport ? `Latest report${latestProgressReport.reportNo ? `  -  ${escapeReportHtml(latestProgressReport.reportNo)}` : ''}${latestProgressReportDate ? `  -  ${latestProgressReportDate}` : ''}` : 'No progress report saved yet'}</span><span class="project-construction-track" role="progressbar" aria-label="Project completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${project.progress}"><span style="width:${project.progress}%"></span></span><span class="project-construction-update">${escapeReportHtml(latestProgressReport?.summary || latestProgressReport?.completedWorkItems || 'Save a daily progress report to show the latest construction update here.')}</span>${latestProgressReport?.scheduleStatus ? `<span class="status ${latestProgressReport.scheduleStatus === 'Complete' ? 'status-complete' : 'status-progress'}">${escapeReportHtml(latestProgressReport.scheduleStatus)}</span>` : ''}<span class="metric-foot">Click to view progress reports</span></button></div><div class="metric metric-yellow"><button class="metric-progress-trigger" type="button" data-project-files="${escapeReportHtml(project.id)}" aria-expanded="false" aria-controls="project-files-panel"><span class="metric-label">Connected files</span><strong data-project-file-count>View files</strong><span class="metric-foot">Click to view project files</span></button></div></div>
     <section class="panel project-files-panel" id="project-files-panel" data-project-files-panel hidden><div class="panel-header"><div><div class="eyebrow">PROJECT DOCUMENTS</div><h2>Connected files</h2><p>Files uploaded for ${escapeReportHtml(project.name)}.</p></div></div><div data-project-file-list></div></section>
     ${paymentScheduleNotice}
     <div class="project-progress-stack" id="project-progress-stack" hidden><section class="panel dpr-panel">
-      <div class="panel-header"><div><div class="eyebrow">FIELD REPORTING</div><h2>Daily Progress Report</h2><p>Project-linked daily record · <span data-report-heading-number>${reportNumber}</span></p></div><span class="status ${statusClass(reportProject.status)}" data-dpr-progress>${reportProject.progress}%</span></div>
+      <div class="panel-header"><div><div class="eyebrow">FIELD REPORTING</div><h2>Daily Progress Report</h2><p>Project-linked daily record  -  <span data-report-heading-number>${reportNumber}</span></p></div><span class="status ${statusClass(reportProject.status)}" data-dpr-progress>${reportProject.progress}%</span></div>
       <form id="daily-progress-form" class="project-progress-form dpr-form" data-project-id="${project.id}">
         <input type="hidden" name="reportNo" value="${reportNumber}">
         <section class="dpr-report-meta dpr-form-meta">
-          <label><span>Project</span><select name="projectId" required>${projects.map(item => `<option value="${item.id}"${item.id === reportProject.id ? ' selected' : ''}>${item.name} · ${item.id}</option>`).join('')}</select><small data-report-number>${reportNumber}</small></label>
+          <label><span>Project</span><select name="projectId" required>${projects.map(item => `<option value="${item.id}"${item.id === reportProject.id ? ' selected' : ''}>${item.name}  -  ${item.id}</option>`).join('')}</select><small data-report-number>${reportNumber}</small></label>
           <label><span>Client</span><input data-report-client value="${reportProject.client}" readonly></label>
           <label><span>Location</span><input data-report-location value="${reportProject.location}" readonly></label>
           <label><span>Report date</span><input name="reportDate" type="date" required></label>
@@ -1104,7 +1001,7 @@ function openProject(id) {
           <label><span>Status</span><select name="scheduleStatus"><option>On schedule</option><option>At risk</option><option>Delayed</option><option>Complete</option></select></label>
         </section>
         <section class="dpr-form-section">
-          <div class="dpr-form-section-heading"><h3>Work area progress</h3><button class="text-button" type="button" data-add-activity>＋ Add work area</button></div>
+          <div class="dpr-form-section-heading"><h3>Work area progress</h3><button class="text-button" type="button" data-add-activity>+ Add work area</button></div>
           <div class="dpr-report-table-wrap"><table class="dpr-report-table dpr-form-table"><thead><tr><th>Work area</th><th>Progress</th><th>Status</th><th></th></tr></thead><tbody data-activity-rows>${defaultActivities.map(workActivityRow).join('')}</tbody></table></div>
         </section>
         <div class="dpr-report-columns dpr-form-columns">
@@ -1113,13 +1010,13 @@ function openProject(id) {
         </div>
         <section class="dpr-form-section dpr-form-photo-section">
           <h3>Project photos</h3>
-          <label class="dpr-photo-picker">＋ Add project photos<input name="photos" type="file" accept="image/*" multiple></label><div class="dpr-photo-previews" data-photo-previews></div>
+          <label class="dpr-photo-picker">+ Add project photos<input name="photos" type="file" accept="image/*" multiple></label><div class="dpr-photo-previews" data-photo-previews></div>
         </section>
         <div class="dpr-report-columns dpr-form-columns dpr-form-bottom">
           <section class="dpr-form-section"><label class="dpr-form-textarea"><span>Client update</span><textarea name="clientUpdate" rows="4" placeholder="Write the progress update to share with the client."></textarea></label></section>
           <section class="dpr-form-section dpr-report-planned"><label class="dpr-form-textarea"><span>Issues / delays</span><textarea name="issueDetails" rows="4" placeholder="Describe any issues, delays, or write 'None'."></textarea></label></section>
         </div>
-        <div class="dpr-form-footer"><span>Project completion updates when this report is saved. Sharing opens WhatsApp or email with the report ready to send.</span><div class="project-progress-actions"><button class="button button-primary" type="submit">Save report <span>→</span></button><button class="button button-ghost project-share-progress" type="button">Save &amp; share with client</button></div></div>
+        <div class="dpr-form-footer"><span>Project completion updates when this report is saved. Sharing opens WhatsApp or email with the report ready to send.</span><div class="project-progress-actions"><button class="button button-primary" type="submit">Save report <span>-></span></button><button class="button button-ghost project-share-progress" type="button">Save &amp; share with client</button></div></div>
       </form>
       <section class="dpr-history" aria-live="polite">
         <div class="panel-header"><div><h3>Project progress history</h3><p>Saved updates for ${escapeReportHtml(project.name)}</p></div><strong>${getProjectReports(project).length}</strong></div>
@@ -1413,14 +1310,14 @@ function setView(view) {
       content.innerHTML = `
         <div class="view-title">
           <div><div class="eyebrow">COST CONTROL</div><h1>Estimates</h1><p>Build estimates or upload a signed estimate PDF linked to its project and owner.</p></div>
-          <button class="button button-primary" type="button" data-open-estimate-upload>＋ Upload estimate PDF</button>
+          <button class="button button-primary" type="button" data-open-estimate-upload>+ Upload estimate PDF</button>
         </div>
         <section class="panel view-table-panel">
           <div class="panel-header"><div><h2>Estimate records</h2><p>Uploaded PDF copies attached to projects.</p></div></div>
           <div data-estimate-pdf-list></div>
         </section>
       `;
-      renderEstimatePdfList(content.querySelector('[data-estimate-pdf-list]'), 'No estimate PDFs uploaded yet. Use “Upload estimate PDF” to add a copy.');
+      renderEstimatePdfList(content.querySelector('[data-estimate-pdf-list]'), 'No estimate PDFs uploaded yet. Use "Upload estimate PDF" to add a copy.');
     },
     workers: () => workersView(),
     attendance: () => attendanceView(),
@@ -1438,7 +1335,7 @@ function setView(view) {
       content.innerHTML = `
         <div class="view-title">
           <div><div class="eyebrow">CASH FLOW</div><h1>Payments</h1><p>Record money received from clients or paid to workers.</p></div>
-          <button class="button button-primary" type="button" data-open-payment-choices>＋ Record payment</button>
+          <button class="button button-primary" type="button" data-open-payment-choices>+ Record payment</button>
         </div>
         ${pendingProjects.length ? `
           <section class="panel view-table-panel">
@@ -1452,7 +1349,7 @@ function setView(view) {
                   <td><strong class="project-name">${escapeReportHtml(project.name)}</strong><span class="project-client">${escapeReportHtml(project.client)}</span></td>
                   <td>${escapeReportHtml(project.location)}</td>
                   <td><span class="status status-review">${project.nextPaymentDate ? 'Payment due' : 'Pending payment'}</span></td>
-                  <td class="project-amount">${project.nextPaymentAmount ? money(project.nextPaymentAmount) : '—'}</td>
+                  <td class="project-amount">${project.nextPaymentAmount ? money(project.nextPaymentAmount) : '-'}</td>
                   <td class="project-amount">${money(amount)}</td>
                   <td class="project-amount">${money(paid)}</td>
                   <td class="project-amount">${money(Math.max(0, amount - paid))}</td>
@@ -1461,7 +1358,7 @@ function setView(view) {
               }).join('')}</tbody>
             </table>
           </section>
-        ` : '<section class="panel empty-state"><div class="activity-icon" style="margin:0 auto 13px">↗</div><strong>No projects are due for payment today.</strong><p>New projects appear here until the first payment is recorded. Scheduled projects return on their payment due date.</p></section>'}
+        ` : '<section class="panel empty-state"><div class="activity-icon" style="margin:0 auto 13px">$</div><strong>No projects are due for payment today.</strong><p>New projects appear here until the first payment is recorded. Scheduled projects return on their payment due date.</p></section>'}
       `;
     },
     documents: () => {
@@ -1486,7 +1383,7 @@ let globalSearchRecords = [];
 let globalSearchIndexReady = false;
 
 function searchNormalize(value) {
-  return String(value ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  return String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
 }
 
 function openSearchRecordSummary(type, title, fields, backView) {
@@ -1499,8 +1396,8 @@ async function createGlobalSearchIndex() {
   const records = [];
   const add = (type, title, detail, terms, action) => records.push({ type, title, detail, terms: searchNormalize(terms), action });
   projects.forEach(project => {
-    add('Project', project.name, project.id + ' · ' + project.client + ' · ' + project.location, [project.name, project.id, project.client, project.type, project.location, project.status].join(' '), () => openProject(project.id));
-    getProjectReports(project).forEach(report => add('Progress report', report.reportNo || project.id, project.name + ' · ' + (report.date || '') + ' · ' + (report.percent ?? 0) + '% complete', [project.name, project.id, report.reportNo, report.summary, report.date, report.percent, report.workCompleted, report.tomorrowPlan].join(' '), () => openProject(project.id)));
+    add('Project', project.name, project.id + '  -  ' + project.client + '  -  ' + project.location, [project.name, project.id, project.client, project.type, project.location, project.status].join(' '), () => openProject(project.id));
+    getProjectReports(project).forEach(report => add('Progress report', report.reportNo || project.id, project.name + '  -  ' + (report.date || '') + '  -  ' + (report.percent || 0) + '% complete', [project.name, project.id, report.reportNo, report.summary, report.date, report.percent, report.workCompleted, report.tomorrowPlan].join(' '), () => openProject(project.id)));
   });
   const indexedClients = new Map();
   [...new Set(projects.map(project => project.client).filter(Boolean))].forEach(name => {
@@ -1511,7 +1408,7 @@ async function createGlobalSearchIndex() {
   [...new Map([...(window.workerRecords || []), ...projectWorkers].map(worker => [worker.workerNumber || worker.WorkerNumber, worker])).values()].forEach(worker => {
     const number = worker.workerNumber || worker.WorkerNumber;
     const name = worker.fullName || worker.FullName || 'Worker';
-    add('Worker', name, number + ' · ' + (worker.skill || worker.Skill || 'Worker record'), [name, number, worker.phone || worker.Phone, worker.skill || worker.Skill, worker.position || worker.Position].join(' '), () => {
+    add('Worker', name, number + '  -  ' + (worker.skill || worker.Skill || 'Worker record'), [name, number, worker.phone || worker.Phone, worker.skill || worker.Skill, worker.position || worker.Position].join(' '), () => {
       if (window.openAssignedWorkerDetail) window.openAssignedWorkerDetail(number);
       else { setView('workers'); openSearchRecordSummary('Worker', name, { 'Worker ID': number, Phone: worker.phone || worker.Phone, Skill: worker.skill || worker.Skill, Position: worker.position || worker.Position }, 'workers'); }
     });
@@ -1521,17 +1418,17 @@ async function createGlobalSearchIndex() {
     const title = payment.receiptNumber || 'Client payment ' + payment.id;
     const person = payment.clientName || project?.client || 'Client';
     const projectName = payment.projectName || project?.name || '';
-    add('Client payment', title, person + ' · ' + projectName + ' · ' + money(payment.amount), [title, person, projectName, payment.paymentMethod, payment.notes, payment.amount].join(' '), () => window.showReceipt?.(payment));
+    add('Client payment', title, person + '  -  ' + projectName + '  -  ' + money(payment.amount), [title, person, projectName, payment.paymentMethod, payment.notes, payment.amount].join(' '), () => window.showReceipt?.(payment));
   });
   (recentActivities || []).forEach(activity => add('Activity', activity.title, activity.detail, [activity.title, activity.detail].join(' '), () => setView('activity')));
   [...new Map([...(Array.isArray(window.workerPayments) ? window.workerPayments : []), ...dashboardWorkerPayments].map(payment => [String(payment.receiptNumber || payment.id), payment])).values()].forEach(payment => {
     const person = payment.worker?.fullName || payment.workerName || 'Worker';
     const projectName = payment.project?.name || payment.projectName || '';
     const title = payment.receiptNumber || 'Worker payment ' + payment.id;
-    add('Worker payment', title, person + ' · ' + projectName + ' · ' + money(payment.amount), [title, person, payment.worker?.workerNumber, projectName, payment.paymentMethod, payment.notes, payment.amount].join(' '), () => window.showWorkerReceipt?.(payment));
+    add('Worker payment', title, person + '  -  ' + projectName + '  -  ' + money(payment.amount), [title, person, payment.worker?.workerNumber, projectName, payment.paymentMethod, payment.notes, payment.amount].join(' '), () => window.showWorkerReceipt?.(payment));
   });
   try {
-    (await getEstimatePdfs()).forEach(file => add('Estimate PDF', file.fileName, file.projectName + ' · ' + (file.owner || 'Client'), [file.fileName, file.projectName, file.owner, file.location].join(' '), async () => {
+    (await getEstimatePdfs()).forEach(file => add('Estimate PDF', file.fileName, file.projectName + '  -  ' + (file.owner || 'Client'), [file.fileName, file.projectName, file.owner, file.location].join(' '), async () => {
       setView('documents');
       const savedFile = await getEstimatePdf(file.id);
       if (savedFile) openEstimatePdfViewer(savedFile);
@@ -1540,12 +1437,12 @@ async function createGlobalSearchIndex() {
   if (databaseConnected) {
     const groups = await Promise.allSettled([apiRequest('/materials'), apiRequest('/documents'), apiRequest('/estimates'), apiRequest('/clients')]);
     const data = groups.map(result => result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : []);
-    data[0].forEach(item => add('Material', item.name, (item.quantityRemaining ?? 0) + ' ' + (item.unit || '') + ' remaining', [item.name, item.supplier, item.unit].join(' '), () => openSearchRecordSummary('Material', item.name, { Unit: item.unit, 'Quantity purchased': item.quantityPurchased, 'Quantity used': item.quantityUsed, 'Quantity remaining': item.quantityRemaining, Supplier: item.supplier, 'Purchase price': item.purchasePrice }, 'overview')));
-    data[1].forEach(item => add('Document', item.name, (item.project?.name || 'Project') + ' · ' + (item.documentType || 'File'), [item.name, item.documentType, item.project?.name, item.filePath].join(' '), () => openSearchRecordSummary('Document', item.name, { Project: item.project?.name, Type: item.documentType, 'File location': item.filePath, 'Uploaded at': item.uploadedAt }, 'documents')));
-    data[2].forEach(item => add('Estimate', item.estimateNumber, (item.project?.name || 'Project') + ' · ' + item.status, [item.estimateNumber, item.project?.name, item.status, ...(item.items || []).map(line => line.material)].join(' '), () => openSearchRecordSummary('Estimate', item.estimateNumber, { Project: item.project?.name, Status: item.status, Items: (item.items || []).map(line => line.material).join(', ') }, 'estimates')));
+    data[0].forEach(item => add('Material', item.name, (item.quantityRemaining || 0) + ' ' + (item.unit || '') + ' remaining', [item.name, item.supplier, item.unit].join(' '), () => openSearchRecordSummary('Material', item.name, { Unit: item.unit, 'Quantity purchased': item.quantityPurchased, 'Quantity used': item.quantityUsed, 'Quantity remaining': item.quantityRemaining, Supplier: item.supplier, 'Purchase price': item.purchasePrice }, 'overview')));
+    data[1].forEach(item => add('Document', item.name, (item.project?.name || 'Project') + '  -  ' + (item.documentType || 'File'), [item.name, item.documentType, item.project?.name, item.filePath].join(' '), () => openSearchRecordSummary('Document', item.name, { Project: item.project?.name, Type: item.documentType, 'File location': item.filePath, 'Uploaded at': item.uploadedAt }, 'documents')));
+    data[2].forEach(item => add('Estimate', item.estimateNumber, (item.project?.name || 'Project') + '  -  ' + item.status, [item.estimateNumber, item.project?.name, item.status, ...(item.items || []).map(line => line.material)].join(' '), () => openSearchRecordSummary('Estimate', item.estimateNumber, { Project: item.project?.name, Status: item.status, Items: (item.items || []).map(line => line.material).join(', ') }, 'estimates')));
     data[3].forEach(client => {
       if (indexedClients.has(searchNormalize(client.fullName))) return;
-      add('Client', client.fullName, [client.phoneNumber, client.email].filter(Boolean).join(' · ') || 'Client record', [client.fullName, client.phoneNumber, client.email, client.address, client.propertyLocation].join(' '), () => openSearchRecordSummary('Client', client.fullName, { Phone: client.phoneNumber, Email: client.email, Address: client.address, 'Property location': client.propertyLocation, Notes: client.notes }, 'clients'));
+      add('Client', client.fullName, [client.phoneNumber, client.email].filter(Boolean).join('  -  ') || 'Client record', [client.fullName, client.phoneNumber, client.email, client.address, client.propertyLocation].join(' '), () => openSearchRecordSummary('Client', client.fullName, { Phone: client.phoneNumber, Email: client.email, Address: client.address, 'Property location': client.propertyLocation, Notes: client.notes }, 'clients'));
     });
   }
   globalSearchRecords = records;
@@ -1572,7 +1469,7 @@ function renderGlobalSearchResults() {
   }
   globalSearchResults.hidden = false;
   globalSearchResults.innerHTML = results.map((record, index) =>
-    '<button class="global-search-result" type="button" role="option" data-search-result="' + index + '"><span class="search-result-type">' + escapeReportHtml(record.type) + '</span><span class="search-result-copy"><strong>' + escapeReportHtml(record.title) + '</strong><small>' + escapeReportHtml(record.detail) + '</small></span><span class="search-result-enter">↵</span></button>'
+    '<button class="global-search-result" type="button" role="option" data-search-result="' + index + '"><span class="search-result-type">' + escapeReportHtml(record.type) + '</span><span class="search-result-copy"><strong>' + escapeReportHtml(record.title) + '</strong><small>' + escapeReportHtml(record.detail) + '</small></span><span class="search-result-enter">Enter</span></button>'
   ).join('');
   globalSearchResults.querySelectorAll('[data-search-result]').forEach((button, index) => button.addEventListener('click', async () => {
     globalSearchResults.hidden = true;
@@ -1624,8 +1521,8 @@ document.addEventListener('click', event => {
   if (uploadEstimateButton) {
     const form = document.getElementById('estimate-pdf-form');
     form.reset();
-    form.elements.projectId.innerHTML = '<option value="">Choose a project…</option>' + projects.map(project =>
-      `<option value="${escapeReportHtml(project.id)}">${escapeReportHtml(project.name)} · ${escapeReportHtml(project.id)}</option>`
+    form.elements.projectId.innerHTML = '<option value="">Choose a project...</option>' + projects.map(project =>
+      `<option value="${escapeReportHtml(project.id)}">${escapeReportHtml(project.name)}  -  ${escapeReportHtml(project.id)}</option>`
     ).join('');
     document.getElementById('estimate-pdf-modal-backdrop').hidden = false;
     form.elements.projectId.focus();
@@ -1670,7 +1567,7 @@ document.addEventListener('click', event => {
     projects.forEach(item => {
       const option = document.createElement('option');
       option.value = item.id;
-      option.textContent = `${item.name} · ${item.client}`;
+      option.textContent = `${item.name}  -  ${item.client}`;
       form.elements.projectId.appendChild(option);
     });
     form.elements.projectId.value = project.id;
@@ -1685,7 +1582,7 @@ document.addEventListener('click', event => {
     if (!form) return;
     form.reset();
     form.elements.projectId.replaceChildren(new Option('No project assigned yet', ''));
-    projects.forEach(item => form.elements.projectId.add(new Option(`${item.name} · ${item.client}`, item.id)));
+    projects.forEach(item => form.elements.projectId.add(new Option(`${item.name}  -  ${item.client}`, item.id)));
     form.elements.projectId.value = '';
     document.getElementById('worker-modal-title').textContent = 'Add worker';
     document.getElementById('worker-modal-backdrop').hidden = false;
@@ -1839,7 +1736,7 @@ document.addEventListener('click', event => {
     panel.hidden = !isOpening;
     projectFilesButton.setAttribute('aria-expanded', String(isOpening));
     if (isOpening) {
-      list.innerHTML = '<div class="empty-state">Loading project files…</div>';
+      list.innerHTML = '<div class="empty-state">Loading project files...</div>';
       getEstimatePdfs().then(documents => {
         const projectDocuments = documents.filter(item => item.projectId === projectFilesButton.dataset.projectFiles);
         list.innerHTML = projectDocuments.length
@@ -1875,7 +1772,7 @@ function workersView() {
   content.innerHTML = `
     <div class="view-title">
       <div><div class="eyebrow">FIELD OPERATIONS</div><h1>Workers</h1><p>Review workers and the projects they are assigned to.</p></div>
-      <button class="button button-primary" type="button" data-add-worker>＋ Add worker</button>
+      <button class="button button-primary" type="button" data-add-worker>+ Add worker</button>
     </div>
     ${workers.length ? `
       <section class="panel view-table-panel">
@@ -1887,7 +1784,7 @@ function workersView() {
               .filter(assignment => (assignment.Worker || assignment.worker)?.workerNumber === worker.workerNumber)
               .map(assignment => ({ project, assignment })));
             const projectLabels = assignments.map(({ project, assignment }) =>
-              `${project.name}${assignment.Position || assignment.position ? ` · ${assignment.Position || assignment.position}` : ''}`
+              `${project.name}${assignment.Position || assignment.position ? `  -  ${assignment.Position || assignment.position}` : ''}`
             );
             return `<tr id="worker-${escapeReportHtml(worker.workerNumber)}" data-worker-number="${escapeReportHtml(worker.workerNumber)}">
               <td><strong class="project-name">${escapeReportHtml(worker.fullName)}</strong><span class="project-client">${escapeReportHtml(worker.workerNumber)}</span></td>
@@ -1899,7 +1796,7 @@ function workersView() {
           }).join('')}</tbody>
         </table>
       </section>
-    ` : '<section class="panel empty-state"><div class="activity-icon" style="margin:0 auto 13px">◉</div><strong>No workers added yet.</strong><p>Add a worker now, then assign them to a project later.</p></section>'}
+    ` : '<section class="panel empty-state"><div class="activity-icon" style="margin:0 auto 13px">o</div><strong>No workers added yet.</strong><p>Add a worker now, then assign them to a project later.</p></section>'}
   `;
 }
 
@@ -1909,8 +1806,8 @@ async function attendanceView(mode = 'menu') {
     content.innerHTML = `
       <div class="view-title"><div><div class="eyebrow">FIELD OPERATIONS</div><h1>Attendance</h1><p>Choose whether to record attendance or review saved records.</p></div></div>
       <div class="attendance-choice-grid">
-        <button class="panel attendance-choice" type="button" data-attendance-option="record"><span class="attendance-choice-icon">＋</span><strong>Record attendance</strong><span>Open today’s worker attendance sheet to enter status, hours, and notes.</span></button>
-        <button class="panel attendance-choice" type="button" data-attendance-option="view"><span class="attendance-choice-icon">▤</span><strong>View attendance</strong><span>Browse past attendance sheets and review recorded worker details.</span></button>
+        <button class="panel attendance-choice" type="button" data-attendance-option="record"><span class="attendance-choice-icon">+</span><strong>Record attendance</strong><span>Open today's worker attendance sheet to enter status, hours, and notes.</span></button>
+        <button class="panel attendance-choice" type="button" data-attendance-option="view"><span class="attendance-choice-icon">*</span><strong>View attendance</strong><span>Browse past attendance sheets and review recorded worker details.</span></button>
       </div>
     `;
     content.querySelectorAll('[data-attendance-option]').forEach(button => {
@@ -1922,17 +1819,17 @@ async function attendanceView(mode = 'menu') {
   const isRecordMode = mode === 'record';
   content.innerHTML = `
     <div class="view-title">
-      <div><div class="eyebrow">FIELD OPERATIONS</div><h1>${isRecordMode ? 'Record attendance' : 'View attendance'}</h1><p>${isRecordMode ? 'Record each worker’s attendance, hours, and notes by date.' : 'Browse previous attendance sheets and review the full recorded details.'}</p></div>
+      <div><div class="eyebrow">FIELD OPERATIONS</div><h1>${isRecordMode ? 'Record attendance' : 'View attendance'}</h1><p>${isRecordMode ? "Record each worker's attendance, hours, and notes by date." : 'Browse previous attendance sheets and review the full recorded details.'}</p></div>
       <div class="attendance-toolbar">${isRecordMode ? `<label class="attendance-date-picker">Attendance date<input type="date" data-attendance-date value="${today}" /></label>` : ''}<button class="button button-ghost" type="button" data-back-attendance-menu>Attendance menu</button></div>
     </div>
     <section class="panel view-table-panel attendance-panel" data-attendance-panel${isRecordMode ? '' : ' hidden'}>
-      <div class="panel-header"><div><h2>${isRecordMode ? 'Daily attendance sheet' : 'Saved attendance sheet'}</h2><p data-attendance-caption>Loading worker attendance…</p></div><strong data-attendance-count>0 workers</strong></div>
+      <div class="panel-header"><div><h2>${isRecordMode ? 'Daily attendance sheet' : 'Saved attendance sheet'}</h2><p data-attendance-caption>Loading worker attendance...</p></div><strong data-attendance-count>0 workers</strong></div>
       <div data-attendance-table></div>
       <div class="attendance-footer"><span data-attendance-message role="status"></span><div class="attendance-footer-actions"><button class="button button-ghost" type="button" data-back-saved-sheets${isRecordMode ? ' hidden' : ''}>Back to saved dates</button>${isRecordMode ? '<button class="button button-primary" type="button" data-save-attendance>Save attendance</button>' : ''}</div></div>
     </section>
     <section class="panel view-table-panel attendance-saved-panel" data-saved-attendance-panel${isRecordMode ? ' hidden' : ''}>
       <div class="panel-header"><div><h2>Past attendance records</h2><p>Choose a date to view everyone recorded on that sheet.</p></div></div>
-      <div class="attendance-saved-dates" data-saved-attendance-dates><div class="empty-state">Loading saved attendance…</div></div>
+      <div class="attendance-saved-dates" data-saved-attendance-dates><div class="empty-state">Loading saved attendance...</div></div>
     </section>
   `;
 
@@ -1993,7 +1890,7 @@ async function attendanceView(mode = 'menu') {
       if (!databaseRecord) return localRecord || null;
       // Always retain a note from either store; database records are authoritative
       // for status and hours, while local storage is the immediate save fallback.
-      const note = databaseRecord.notes ?? databaseRecord.Notes ?? localRecord?.notes ?? localRecord?.Notes ?? '';
+      const note = databaseRecord.notes || databaseRecord.Notes || localRecord?.notes || localRecord?.Notes || '';
       return { ...databaseRecord, notes: note };
     };
     const localEntries = Object.entries(localRecords);
@@ -2020,26 +1917,26 @@ async function attendanceView(mode = 'menu') {
             .filter(assignment => String((assignment.Worker || assignment.worker)?.workerNumber || (assignment.Worker || assignment.worker)?.WorkerNumber || '') === workerNumber)
             .map(assignment => project.name));
           const status = record.status || record.Status || 'Not recorded';
-          const hours = Number(record.workHours ?? record.WorkHours) || 0;
+          const hours = Number(record.workHours || record.WorkHours) || 0;
           const notes = record.notes || record.Notes || '';
-          const payRate = Number(worker.rate ?? worker.Rate) || 0;
+          const payRate = Number(worker.rate || worker.Rate) || 0;
           const ratePeriod = String(worker.ratePeriod || worker.RatePeriod || 'Daily').toLowerCase();
-          return `<tr data-attendance-worker="${escapeReportHtml(workerNumber)}" data-worker-id="${Number(worker.id ?? worker.Id) || ''}">
+          return `<tr data-attendance-worker="${escapeReportHtml(workerNumber)}" data-worker-id="${Number(worker.id || worker.Id) || ''}">
             <td><strong>${escapeReportHtml(worker.fullName || worker.FullName || 'Worker')}</strong><span class="project-client">${escapeReportHtml(workerNumber)}</span></td>
             ${readOnly ? '' : `<td>${assignments.length ? assignments.map(escapeReportHtml).join('<br>') : 'No project assigned'}</td><td><strong>${money(payRate)}</strong><span class="project-client">per ${escapeReportHtml(ratePeriod)}</span></td>`}
             <td>${readOnly ? `<span class="status ${status === 'Present' ? 'status-complete' : status === 'Not recorded' ? 'status-review' : 'status-progress'}">${escapeReportHtml(status)}</span>` : `<select name="attendanceStatus" aria-label="Attendance status for ${escapeReportHtml(worker.fullName || worker.FullName)}"><option${status === 'Not recorded' ? ' selected' : ''}>Not recorded</option><option${status === 'Present' ? ' selected' : ''}>Present</option><option${status === 'Absent' ? ' selected' : ''}>Absent</option><option${status === 'On leave' ? ' selected' : ''}>On leave</option></select>`}</td>
             <td>${readOnly ? escapeReportHtml(hours) : `<input name="workHours" type="number" min="0" max="24" step="0.25" value="${hours}" aria-label="Hours worked by ${escapeReportHtml(worker.fullName || worker.FullName)}" />`}</td>
-            <td>${readOnly ? escapeReportHtml(notes || '—') : `<input name="attendanceNotes" value="${escapeReportHtml(notes)}" maxlength="500" placeholder="Optional note" aria-label="Attendance note for ${escapeReportHtml(worker.fullName || worker.FullName)}" />`}</td>
+            <td>${readOnly ? escapeReportHtml(notes || '-') : `<input name="attendanceNotes" value="${escapeReportHtml(notes)}" maxlength="500" placeholder="Optional note" aria-label="Attendance note for ${escapeReportHtml(worker.fullName || worker.FullName)}" />`}</td>
           </tr>`;
         }).join('')}${readOnly ? databaseOnlyRecords.map(record => {
           const number = String(record.workerNumber || record.WorkerNumber || '');
           const workerId = String(record.workerId || record.WorkerId || '');
           const localRecord = localRecords[number] || localRecords[workerId] || {};
           const status = record.status || record.Status || 'Not recorded';
-          const hours = Number(record.workHours ?? record.WorkHours) || 0;
-          const notes = record.notes ?? record.Notes ?? localRecord.notes ?? localRecord.Notes ?? '';
+          const hours = Number(record.workHours || record.WorkHours) || 0;
+          const notes = record.notes || record.Notes || localRecord.notes || localRecord.Notes || '';
           const name = record.workerName || record.WorkerName || number || `Worker ${workerId}`;
-          return `<tr><td><strong>${escapeReportHtml(name)}</strong>${number ? `<span class="project-client">${escapeReportHtml(number)}</span>` : ''}</td><td><span class="status ${status === 'Present' ? 'status-complete' : status === 'Not recorded' ? 'status-review' : 'status-progress'}">${escapeReportHtml(status)}</span></td><td>${escapeReportHtml(hours)}</td><td>${escapeReportHtml(notes || '—')}</td></tr>`;
+          return `<tr><td><strong>${escapeReportHtml(name)}</strong>${number ? `<span class="project-client">${escapeReportHtml(number)}</span>` : ''}</td><td><span class="status ${status === 'Present' ? 'status-complete' : status === 'Not recorded' ? 'status-review' : 'status-progress'}">${escapeReportHtml(status)}</span></td><td>${escapeReportHtml(hours)}</td><td>${escapeReportHtml(notes || '-')}</td></tr>`;
         }).join('') : ''}</tbody>
       </table></div>` : readOnly ? '<div class="empty-state">No attendance entries were recorded for this date.</div>' : '<div class="empty-state">Add workers before recording attendance.</div>';
     count.textContent = readOnly
@@ -2107,7 +2004,7 @@ async function attendanceView(mode = 'menu') {
     }
 
     button.disabled = true;
-    message.textContent = 'Saving attendance…';
+    message.textContent = 'Saving attendance...';
     let databaseFailures = 0;
     let databaseSkipped = 0;
     if (databaseConnected) {
@@ -2130,7 +2027,7 @@ async function attendanceView(mode = 'menu') {
         if (!worker) return;
         worker.attendanceStatus = result.status || result.Status;
         worker.attendanceNotes = result.notes || result.Notes || '';
-        worker.workHours = Number(result.workHours ?? result.WorkHours) || 0;
+        worker.workHours = Number(result.workHours || result.WorkHours) || 0;
       });
     }
     button.disabled = false;
@@ -2458,85 +2355,16 @@ document.addEventListener('keydown', event => {
 });
 
 document.addEventListener('DOMContentLoaded', () => {
-  initializeAdminLogin();
   applyBusinessSettings();
   setView('overview');
-  verifyAdminSession();
+  loadProjectsFromDatabase()
+    .then(() => restoreProjectProgressReports())
+    .catch(error => {
+      const databaseStatus = document.getElementById('database-status');
+      if (databaseStatus) {
+        databaseStatus.querySelector('strong').textContent = 'Database unavailable';
+        databaseStatus.querySelector('span').textContent = 'Start the local API';
+      }
+      console.warn('Database API is unavailable; showing no sample data.', error);
+    });
 });
-
-async function verifyAdminSession() {
-  try {
-    const response = await fetch(`${API_BASE_URL}/auth/me`, { credentials: 'include' });
-    if (!response.ok) return;
-    const admin = await response.json();
-    unlockAdminWorkspace(admin.name);
-    loadProjectsFromDatabase()
-      .then(() => restoreProjectProgressReports())
-      .catch(error => console.warn('Database API is unavailable; showing this browser’s saved demo data.', error));
-  } catch (error) {
-    console.warn('The authentication service is unavailable.', error);
-  }
-}
-
-function initializeAdminLogin() {
-  const screen = document.getElementById('admin-login-screen');
-  const form = document.getElementById('admin-login-form');
-  const error = document.getElementById('admin-login-error');
-  const emailInput = document.getElementById('admin-email');
-  const passwordInput = document.getElementById('admin-password');
-  const submit = document.getElementById('admin-login-submit');
-  document.getElementById('admin-login-note').textContent = 'Sign in with your administrator account.';
-  screen.hidden = false;
-  document.querySelector('.app-shell')?.classList.remove('authenticated');
-  emailInput.focus();
-
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    error.hidden = true;
-    const email = emailInput.value.trim();
-    const password = passwordInput.value;
-    submit.disabled = true;
-    try {
-      const response = await fetch(`${API_BASE_URL}/auth/login`, {
-        method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, password })
-      });
-      if (response.status === 401) throw new Error('Email or password is incorrect.');
-      if (!response.ok) throw new Error('Sign in failed. Check the API connection and try again.');
-      const admin = await response.json();
-      unlockAdminWorkspace(admin.name);
-    } catch (loginError) {
-      showError(loginError.message || 'Administrator sign in could not be completed.');
-      passwordInput.value = '';
-    } finally {
-      submit.disabled = false;
-    }
-  });
-
-  function showError(message) {
-    error.textContent = message;
-    error.hidden = false;
-  }
-}
-
-function unlockAdminWorkspace(adminName) {
-  document.getElementById('admin-login-screen').hidden = true;
-  document.querySelector('.app-shell')?.classList.add('authenticated');
-  const profileName = document.getElementById('profile-name');
-  if (profileName && adminName) profileName.textContent = adminName;
-  const initials = (adminName || 'Administrator').split(/\s+/).map(part => part[0]).join('').slice(0, 2).toUpperCase();
-  const profileAvatar = document.getElementById('profile-avatar');
-  if (profileAvatar) profileAvatar.textContent = initials;
-}
-
-function lockAdminWorkspace() {
-  document.getElementById('admin-login-screen').hidden = false;
-  document.querySelector('.app-shell')?.classList.remove('authenticated');
-  const error = document.getElementById('admin-login-error');
-  if (error) {
-    error.textContent = 'Your session expired. Sign in again to continue.';
-    error.hidden = false;
-  }
-}

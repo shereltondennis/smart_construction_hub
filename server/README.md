@@ -46,30 +46,16 @@ The site in the parent folder uses this API for its project list and project cre
 
 ## Production setup
 
-The API now authenticates administrators with an HttpOnly cookie. All `/api/*` routes require a signed-in administrator except `/api/health` and `/api/auth/login`. Do not expose the app until production secrets and origins are configured.
+The app and API no longer have a login. Every API route is reachable without an account, so use this setup only on a trusted private network unless you add access controls in front of the API.
 
-1. Create Azure SQL Database and an Azure App Service for .NET 10. Set `ASPNETCORE_ENVIRONMENT=Production`. Prefer serving the frontend and API under one custom site origin (for example, front end at `https://app.example.com`, API at `https://app.example.com/api` through a reverse proxy) so browser cookie policies work reliably.
+1. Create Azure SQL Database and an Azure App Service for .NET 10. Set `ASPNETCORE_ENVIRONMENT=Production`.
 2. Configure App Service settings (or Azure Key Vault references):
    - `ConnectionStrings__ConstructionDatabase`: Azure SQL connection string **without** a password.
    - `SCH_SQL_PASSWORD`: SQL login password.
    - `Frontend__Origins__0`: exact frontend origin, such as `https://your-app.azurestaticapps.net` (no trailing slash).
-   - `Admin__Email`: administrator's email.
-   - `Admin__DisplayName`: name shown in the app.
-   - `SCH_ADMIN_PASSWORD_HASH`: generated PBKDF2 hash. Run this locally, then enter the returned `SCH_ADMIN_PASSWORD_HASH` as an App Service secret. Never commit the output:
-
-     ```powershell
-     .\Generate-ProductionSecrets.ps1 -Password 'a-long-unique-password'
-     ```
-   - `DataProtection__BlobUri`: shared Azure Blob URI for the ASP.NET Data Protection key ring.
-   - `DataProtection__KeyIdentifier`: Azure Key Vault key URI used to encrypt the shared key ring.
-   - Enable the App Service managed identity and grant it Blob Data Contributor on the key-ring container plus Key Vault Crypto User on the key.
 3. Set Azure SQL firewall/network rules to allow the App Service, and use a least-privilege database login. Ensure the schema is initialized using a controlled database migration/deployment step.
 4. Publish the frontend over HTTPS. Set the GitHub repository variable `SCH_API_BASE_URL` to `https://your-api-host/api`; the Pages workflow injects it before `app.js` loads. If using Azure Static Web Apps, configure the equivalent build-time API base URL in that deployment instead.
-5. Cookies are configured `SameSite=None; Secure` in production. HTTPS is required. If using separate hosts, configure the exact frontend origin and test cookie behavior in your target browsers; same-origin proxying is preferred.
-
-The old browser-only credentials are no longer used. The API accepts the single administrator configured in App Service settings. The API intentionally fails to start if administrator identity or password hash is missing.
-
-For a production hash, the script uses PBKDF2-HMAC-SHA256 with 600,000 iterations and a random salt. The plain password is not stored by the API.
+5. Host both services over HTTPS and configure the exact frontend origin. Add a gateway, VPN, or other access control before making this API public.
 
 ## Main endpoints
 

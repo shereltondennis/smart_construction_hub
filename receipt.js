@@ -222,7 +222,7 @@ document.getElementById('receipt-modal-backdrop').addEventListener('click', even
 });
 
 function receiptEscape(value) {
-  return String(value ?? '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
+  return String(value || '').replace(/[&<>"']/g, character => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[character]);
 }
 
 function receiptCurrency(value) {
@@ -427,7 +427,6 @@ async function saveReceiptPaymentEdit(event, payment, project) {
     if (Number.isInteger(Number(payment.id)) && project.apiId) {
       const response = await fetch(`${API_BASE}/payments/${payment.id}`, {
         method: 'PUT',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(updated)
       });

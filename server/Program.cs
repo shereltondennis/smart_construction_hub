@@ -1,15 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
-using Microsoft.AspNetCore.Authentication.Cookies;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.DataProtection;
-using Azure.Identity;
-using Azure.Extensions.AspNetCore.DataProtection.Blobs;
-using Azure.Extensions.AspNetCore.DataProtection.Keys;
 using Microsoft.AspNetCore.Http;
-using Microsoft.AspNetCore.Authorization;
-using System.Security.Claims;
-using System.Security.Cryptography;
 using System.IO;
 using System.Text.Json.Serialization;
 using SmartConstructionHub.Api.Data;
@@ -27,13 +18,6 @@ if (builder.Environment.IsDevelopment())
 {
     frontendOrigins = frontendOrigins.Concat(["http://localhost:5500", "http://127.0.0.1:5500", "http://localhost:8000", "http://127.0.0.1:8000", "null"]).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 }
-var adminEmail = builder.Configuration["Admin:Email"] ?? Environment.GetEnvironmentVariable("SCH_ADMIN_EMAIL");
-var adminPasswordHash = builder.Configuration["Admin:PasswordHash"] ?? Environment.GetEnvironmentVariable("SCH_ADMIN_PASSWORD_HASH");
-if (string.IsNullOrWhiteSpace(adminEmail) || string.IsNullOrWhiteSpace(adminPasswordHash))
-{
-    throw new InvalidOperationException("Configure Admin:Email and Admin:PasswordHash before starting the API.");
-}
-
 var databaseConnection = builder.Configuration.GetConnectionString("ConstructionDatabase")
     ?? throw new InvalidOperationException("The ConstructionDatabase connection string is missing.");
 var useIntegratedDatabaseSecurity = builder.Configuration.GetValue<bool>("Database:UseIntegratedSecurity");
@@ -57,59 +41,17 @@ builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles);
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
     policy.WithOrigins(frontendOrigins).AllowAnyHeader().AllowAnyMethod().AllowCredentials()));
-builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme)
-    .AddCookie(options =>
-    {
-        options.Cookie.Name = "sch.admin.session";
-        options.Cookie.HttpOnly = true;
-        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment() ? CookieSecurePolicy.SameAsRequest : CookieSecurePolicy.Always;
-        options.Cookie.SameSite = SameSiteMode.None;
-        options.ExpireTimeSpan = TimeSpan.FromHours(8);
-        options.SlidingExpiration = true;
-        options.Events.OnRedirectToLogin = context =>
-        {
-            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-            return Task.CompletedTask;
-        };
-        options.Events.OnRedirectToAccessDenied = context =>
-        {
-            context.Response.StatusCode = StatusCodes.Status403Forbidden;
-            return Task.CompletedTask;
-        };
-    });
-var dataProtectionKeysPath = builder.Configuration["DataProtection:KeysPath"];
-var dataProtection = builder.Services.AddDataProtection().SetApplicationName("SmartConstructionHub");
-var dataProtectionBlobUri = builder.Configuration["DataProtection:BlobUri"];
-var dataProtectionKeyUri = builder.Configuration["DataProtection:KeyIdentifier"];
-if (!string.IsNullOrWhiteSpace(dataProtectionBlobUri) && !string.IsNullOrWhiteSpace(dataProtectionKeyUri))
-{
-    dataProtection.PersistKeysToAzureBlobStorage(new Uri(dataProtectionBlobUri), new DefaultAzureCredential());
-    dataProtection.ProtectKeysWithAzureKeyVault(new Uri(dataProtectionKeyUri), new DefaultAzureCredential());
-}
-else if (!builder.Environment.IsDevelopment())
-{
-    throw new InvalidOperationException("Production requires DataProtection:BlobUri and DataProtection:KeyIdentifier for shared, encrypted cookie keys.");
-}
-else if (!string.IsNullOrWhiteSpace(dataProtectionKeysPath))
-{
-    Directory.CreateDirectory(dataProtectionKeysPath);
-    dataProtection.PersistKeysToFileSystem(new DirectoryInfo(dataProtectionKeysPath));
-}
-builder.Services.AddAuthorization(options =>
-    options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build());
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 app.UseCors("Frontend");
-app.UseAuthentication();
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/api") &&
         (HttpMethods.IsPost(context.Request.Method) || HttpMethods.IsPut(context.Request.Method) || HttpMethods.IsDelete(context.Request.Method)))
     {
-        var isLogin = context.Request.Path.Equals("/api/auth/login", StringComparison.OrdinalIgnoreCase);
-        if (!isLogin && context.Request.Headers.Origin.Count > 0 &&
+        if (context.Request.Headers.Origin.Count > 0 &&
             !frontendOrigins.Contains(context.Request.Headers.Origin.ToString(), StringComparer.OrdinalIgnoreCase))
         {
             context.Response.StatusCode = StatusCodes.Status403Forbidden;
@@ -118,7 +60,6 @@ app.Use(async (context, next) =>
     }
     await next();
 });
-app.UseAuthorization();
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
@@ -131,36 +72,7 @@ using (var scope = app.Services.CreateScope())
     await DatabaseInitializer.InitializeAsync(db);
 }
 
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "Smart Construction Hub API" })).AllowAnonymous();
-
-app.MapPost("/api/auth/login", async (AdminLoginRequest request, HttpContext context) =>
-{
-    if (!string.Equals(request.Email?.Trim(), adminEmail, StringComparison.OrdinalIgnoreCase) || !VerifyPassword(request.Password ?? "", adminPasswordHash))
-        return Results.Unauthorized();
-
-    var claims = new[]
-    {
-        new Claim(ClaimTypes.NameIdentifier, adminEmail),
-        new Claim(ClaimTypes.Name, builder.Configuration["Admin:DisplayName"] ?? "Administrator"),
-        new Claim(ClaimTypes.Role, "Administrator")
-    };
-    await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
-        new ClaimsPrincipal(new ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme)),
-        new AuthenticationProperties { IsPersistent = false, AllowRefresh = true });
-    return Results.Ok(new { name = claims[1].Value, email = adminEmail });
-}).AllowAnonymous();
-
-app.MapPost("/api/auth/logout", async (HttpContext context) =>
-{
-    await context.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-    return Results.NoContent();
-}).RequireAuthorization();
-
-app.MapGet("/api/auth/me", (ClaimsPrincipal user) => Results.Ok(new
-{
-    name = user.FindFirstValue(ClaimTypes.Name) ?? "Administrator",
-    email = user.FindFirstValue(ClaimTypes.NameIdentifier)
-})).RequireAuthorization();
+app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "Smart Construction Hub API" }));
 
 app.MapGet("/api/dashboard", async (ConstructionDbContext db) =>
 {
@@ -504,19 +416,3 @@ app.MapPost("/api/project-workers", async (ProjectWorker assignment, Constructio
 });
 
 app.Run();
-
-static bool VerifyPassword(string password, string encodedHash)
-{
-    var parts = encodedHash.Split(':', 2);
-    if (parts.Length != 2) return false;
-    try
-    {
-        var salt = Convert.FromBase64String(parts[0]);
-        var expected = Convert.FromBase64String(parts[1]);
-        var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, 600_000, HashAlgorithmName.SHA256, expected.Length);
-        return CryptographicOperations.FixedTimeEquals(actual, expected);
-    }
-    catch (FormatException) { return false; }
-}
-
-record AdminLoginRequest(string? Email, string? Password);
