@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
 using System.IO;
 using System.Text.Json.Serialization;
 using SmartConstructionHub.Api.Data;
@@ -488,6 +489,36 @@ app.MapPost("/api/worker-payments", async (WorkerPayment payment, ConstructionDb
     await db.SaveChangesAsync();
     return Results.Created($"/api/worker-payments/{payment.Id}", new { payment.Id, payment.ReceiptNumber, payment.ReceiptCopyFileName, payment.ReceiptCopyContentType, payment.WorkerBalanceBefore, payment.WorkerBalanceAfter, payment.MainBalanceBefore, payment.MainBalanceAfter });
 });
+app.MapDelete("/api/receipts", async Task<NoContent> (ConstructionDbContext db, CancellationToken cancellationToken) =>
+{
+    await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+    var clientPayments = await db.Payments.ToListAsync(cancellationToken);
+    var workerPayments = await db.WorkerPayments.ToListAsync(cancellationToken);
+    var workerPaymentTotals = workerPayments
+        .GroupBy(payment => payment.WorkerId)
+        .ToDictionary(group => group.Key, group => group.Sum(payment => payment.Amount));
+    var workerIds = workerPaymentTotals.Keys.ToArray();
+    var workers = await db.Workers
+        .Where(worker => workerIds.Contains(worker.Id))
+        .ToListAsync(cancellationToken);
+
+    foreach (var worker in workers)
+    {
+        worker.AmountOwed += workerPaymentTotals[worker.Id];
+    }
+
+    db.Payments.RemoveRange(clientPayments);
+    db.WorkerPayments.RemoveRange(workerPayments);
+    var companyBalance = await db.CompanyBalances.SingleAsync(balance => balance.Id == 1, cancellationToken);
+    companyBalance.Amount = 0;
+    await db.SaveChangesAsync(cancellationToken);
+    await transaction.CommitAsync(cancellationToken);
+    return TypedResults.NoContent();
+})
+    .WithName("ClearReceiptHistory")
+    .WithSummary("Clear all client and worker receipt history")
+    .WithDescription("Deletes all client and worker payment records, restores worker balances, and resets the company balance.")
+    .Produces(StatusCodes.Status204NoContent);
 app.MapGet("/api/documents", async (ConstructionDbContext db) => await db.Documents.AsNoTracking().Include(x => x.Project).ToListAsync());
 app.MapGet("/api/photos", async (ConstructionDbContext db) => await db.Photos.AsNoTracking().Include(x => x.Project).ToListAsync());
 app.MapPost("/api/project-workers", async (ProjectWorker assignment, ConstructionDbContext db) =>

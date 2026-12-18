@@ -23,6 +23,9 @@
 /* Company emblem */
 .brand{gap:10px}
 .brand-logo{height:38px;width:38px;display:block;object-fit:contain;filter:drop-shadow(0 2px 2px rgba(24,33,31,.12))}
+.receipt-archive-actions{display:flex;align-items:center;gap:12px}
+.receipt-archive-actions .button:disabled{opacity:.55;cursor:not-allowed}
+@media(max-width:600px){.view-table-panel>.panel-header{align-items:flex-start;flex-wrap:wrap}.receipt-archive-actions{width:100%;justify-content:space-between}}
 .brand{display:block;text-align:center;padding:0 8px 22px}
 .brand-logo{height:112px;width:112px;margin:0 auto 11px}
 .brand-copy strong{display:block!important;font:700 14px/1.18 'Space Grotesk'!important;letter-spacing:.5px;color:var(--green-dark)!important}

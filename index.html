@@ -78,11 +78,11 @@
       <p class="modal-copy">Create a connected project record. You can attach plans, estimates and payments next.</p>
       <form id="project-form">
         <div class="form-grid">
-          <label>Project name<input name="name" required placeholder="e.g. Riverside 3-Bedroom Home" /></label>
+          <label>Project name<input name="name" required placeholder="Enter project name" /></label>
           <label>Client name<input name="client" required placeholder="Enter client name" /></label>
           <label>Client phone<input name="clientPhone" type="tel" maxlength="40" placeholder="+231 77 000 0000" /></label>
           <label>Client WhatsApp<input name="whatsapp" type="tel" maxlength="40" placeholder="+231 77 000 0000" /></label>
-          <label>Client email<input name="clientEmail" type="email" maxlength="180" placeholder="client@example.com" /></label>
+          <label>Client email<input name="clientEmail" type="email" maxlength="180" placeholder="Enter client email" /></label>
           <label>Type of work<select name="typeChoice" required><option>New construction</option><option>Renovation</option><option>Roofing</option><option>Interior finishing</option><option>Electrical work</option><option>Plumbing</option><option>Painting</option><option>Landscaping</option><option value="Other">Other</option></select></label>
           <label id="custom-work-type-field" hidden>Custom type of work<input name="type" placeholder="e.g. Solar installation" /></label>
           <label>Contract amount<input name="amount" required type="number" min="0" placeholder="25000" /></label>
@@ -103,11 +103,11 @@
       <p class="modal-copy">Add a client and keep their projects and contact details connected.</p>
       <form id="client-form">
         <div class="form-grid">
-          <label>Full name<input name="name" required placeholder="e.g. Grace Johnson" /></label>
+          <label>Full name<input name="name" required placeholder="Enter client name" /></label>
           <label>Phone number<input name="phone" required type="tel" placeholder="+231 888 000 000" /></label>
-          <label>Email<input name="email" type="email" placeholder="client@example.com" /></label>
+          <label>Email<input name="email" type="email" placeholder="Enter email address" /></label>
           <label>Client location<input name="location" required placeholder="e.g. Sinkor, Monrovia" /></label>
-          <label>Project name<input name="projectName" required placeholder="e.g. Johnson Family Home" /></label>
+          <label>Project name<input name="projectName" required placeholder="Enter project name" /></label>
           <label>Type of work<select name="type" required><option>New construction</option><option>Renovation</option><option>Roofing</option><option>Interior finishing</option><option>Other</option></select></label>
           <label>Work location<input name="workLocation" required placeholder="Where will the work take place?" /></label>
           <label>Contract amount<input name="amount" required type="number" min="0" step="0.01" placeholder="25000" /></label>
@@ -276,7 +276,7 @@
       <form id="worker-form">
         <div class="form-grid">
           <label>Worker ID<input name="workerNumber" required placeholder="e.g. WRK-001" /></label>
-          <label>Full name<input name="fullName" required placeholder="e.g. James Johnson" /></label>
+          <label>Full name<input name="fullName" required placeholder="Enter worker name" /></label>
           <label>Phone number<input name="phone" type="tel" placeholder="+231 888 000 000" /></label>
           <label>Address<input name="address" placeholder="Street, city, county" /></label>
           <label>Skills<input name="skill" required placeholder="Carpentry, masonry, plumbing..." /></label>
@@ -371,7 +371,7 @@
       <div class="form-actions receipt-actions"><button type="button" class="button button-ghost" id="worker-receipt-close">Done</button><button type="button" class="button button-primary" id="worker-receipt-print">Print receipt <span>↗</span></button></div>
     </section>
   </div>
-  <script src="app.js?v=13" defer></script>
+  <script src="app.js?v=15" defer></script>
   <script src="receipt.js" defer></script>
   <script>
     document.addEventListener('DOMContentLoaded', () => {

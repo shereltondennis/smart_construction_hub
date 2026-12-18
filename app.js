@@ -1252,7 +1252,7 @@ function openProject(id) {
           <label><span>Report date</span><input name="reportDate" type="date" required></label>
           <label><span>Client phone</span><input name="clientPhone" type="tel" value="${reportProject.clientPhone || ''}" placeholder="+231 77 000 0000"></label>
           <label><span>Client WhatsApp</span><input name="whatsapp" type="tel" value="${reportProject.whatsapp || ''}" placeholder="+231 77 000 0000"></label>
-          <label><span>Client email</span><input name="clientEmail" type="email" value="${reportProject.clientEmail || ''}" placeholder="client@example.com"></label>
+          <label><span>Client email</span><input name="clientEmail" type="email" value="${reportProject.clientEmail || ''}" placeholder="Enter client email"></label>
         </section>
         <section class="dpr-report-progress dpr-form-progress">
           <label><span>Overall project progress</span><div><input name="reportPercent" type="number" min="0" max="100" step="1" value="${reportProject.progress}" required><strong>%</strong></div></label>
@@ -1533,7 +1533,7 @@ async function receiptsView() {
   content.innerHTML = `
     <div class="view-title"><div><div class="eyebrow">FINANCIAL RECORDS</div><h1>Receipts</h1><p>Issued customer and worker payment receipts are kept here for future reference.</p></div></div>
     <section class="panel view-table-panel">
-      <div class="panel-header"><div><h2>Issued receipts</h2><p>${databaseConnected ? 'Saved to the connected database.' : 'Saved in this browser.'}</p></div><strong>${receipts.length}</strong></div>
+      <div class="panel-header"><div><h2>Issued receipts</h2><p>${databaseConnected ? 'Saved to the connected database.' : 'Saved in this browser.'}</p></div><div class="receipt-archive-actions"><strong>${receipts.length}</strong><button class="button button-ghost" type="button" data-clear-all-receipts${receipts.length ? '' : ' disabled'}>Clear all receipts</button></div></div>
       ${receipts.length ? `<div class="receipt-archive-scroll"><table class="project-table full-table"><thead><tr><th>Receipt</th><th>Type</th><th>Date</th><th>Received from / paid to</th><th>Project</th><th>Method</th><th>Amount</th><th></th></tr></thead><tbody>${receipts.map((payment, index) => {
         const worker = payment.receiptType === 'worker';
         const project = projects.find(item => item.id === payment.project?.projectNumber || item.databaseId === payment.projectId || item.name === payment.project?.name || item.name === payment.projectName);
@@ -1550,6 +1550,91 @@ async function receiptsView() {
       else window.showReceipt?.(payment);
     });
   });
+  content.querySelector('[data-clear-all-receipts]')?.addEventListener('click', clearAllReceipts);
+}
+
+async function clearAllReceipts() {
+  const workerPaymentsToRestore = [...new Map([
+    ...(Array.isArray(window.workerPayments) ? window.workerPayments : []),
+    ...(Array.isArray(dashboardWorkerPayments) ? dashboardWorkerPayments : [])
+  ].map(payment => [
+    String(payment.receiptNumber || payment.id || `${payment.workerId || payment.WorkerId || ''}-${payment.paymentDate || payment.PaymentDate || ''}-${payment.amount ?? payment.Amount ?? ''}`),
+    payment
+  ])).values()];
+  const receiptCount = payments.length + workerPaymentsToRestore.length;
+  if (!receiptCount || !window.confirm('Permanently delete all client and worker payment receipts? Project paid totals and company balance will reset, and worker balances will be restored. This cannot be undone.')) return;
+
+  if (databaseConnected) {
+    try {
+      await apiRequest('/receipts', { method: 'DELETE' });
+    } catch (error) {
+      console.error('Receipt history could not be cleared.', error);
+      window.alert(`Receipt history could not be cleared. ${error.message}`);
+      return;
+    }
+  }
+
+  const workerPaymentsById = new Map();
+  const workerPaymentsByNumber = new Map();
+  workerPaymentsToRestore.forEach(payment => {
+    const workerId = payment.workerId || payment.WorkerId || payment.worker?.id || payment.worker?.Id;
+    const workerNumber = payment.worker?.workerNumber || payment.worker?.WorkerNumber || payment.workerNumber || payment.WorkerNumber;
+    if (workerId != null) {
+      const key = String(workerId);
+      workerPaymentsById.set(key, (workerPaymentsById.get(key) || 0) + (Number(payment.amount ?? payment.Amount) || 0));
+    }
+    if (workerNumber) {
+      const key = String(workerNumber);
+      workerPaymentsByNumber.set(key, (workerPaymentsByNumber.get(key) || 0) + (Number(payment.amount ?? payment.Amount) || 0));
+    }
+  });
+  const updateWorkerBalance = worker => {
+    const workerId = String(worker.id || worker.Id || '');
+    const workerNumber = String(worker.workerNumber || worker.WorkerNumber || '');
+    const restored = workerPaymentsById.get(workerId) ?? workerPaymentsByNumber.get(workerNumber) ?? 0;
+    const amountOwed = (Number(worker.amountOwed ?? worker.AmountOwed) || 0) + restored;
+    return { ...worker, amountOwed, AmountOwed: amountOwed };
+  };
+  const updatedProjectWorkers = projectWorkers.map(updateWorkerBalance);
+
+  try {
+    localStorage.setItem('smart-construction-hub-project-payments', '[]');
+    localStorage.setItem('smart-construction-hub-worker-payments', '[]');
+    const savedProjects = JSON.parse(localStorage.getItem(createdProjectsStorageKey) || '[]');
+    if (!Array.isArray(savedProjects)) throw new Error('Saved project data is invalid.');
+    localStorage.setItem(createdProjectsStorageKey, JSON.stringify(savedProjects.map(project => ({
+      ...project, paid: 0, payments: []
+    }))));
+    localStorage.setItem(projectWorkersStorageKey, JSON.stringify(updatedProjectWorkers));
+  } catch (error) {
+    console.error('Browser receipt history could not be cleared.', error);
+    window.alert(databaseConnected
+      ? `Database receipts were deleted, but the browser's saved receipt or balance data could not be cleared. ${error.message}`
+      : `Receipt history could not be cleared from this browser. ${error.message}`);
+    return;
+  }
+
+  payments = [];
+  dashboardWorkerPayments = [];
+  if (Array.isArray(window.workerPayments)) window.workerPayments.length = 0;
+  projectWorkers = updatedProjectWorkers;
+  window.setWorkerRecords?.((Array.isArray(window.workerRecords) ? window.workerRecords : []).map(updateWorkerBalance));
+  projects.forEach(project => {
+    project.paid = 0;
+    project.payments = [];
+  });
+  dashboardMetrics = {
+    ...dashboardMetrics,
+    paymentsThisMonth: 0,
+    totalOutstanding: projects.reduce((total, project) => total + (Number(project.amount) || 0), 0)
+  };
+  window.companyBalance = { amount: 0 };
+  document.querySelectorAll('[data-main-balance]').forEach(balance => { balance.textContent = money(0); });
+  globalSearchRecords = [];
+  globalSearchIndexReady = false;
+  document.getElementById('receipt-modal-backdrop').hidden = true;
+  document.getElementById('worker-receipt-modal-backdrop').hidden = true;
+  setView('receipts');
 }
 
 function setView(view) {
