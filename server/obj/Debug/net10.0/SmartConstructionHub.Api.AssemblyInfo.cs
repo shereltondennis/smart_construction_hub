@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("SmartConstructionHub.Api")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+fde0504e0d1d12373d8adf4421b07080bf2df679")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+97cccc1a2d360260d885b486dc13de3eb60de909")]
 [assembly: System.Reflection.AssemblyProductAttribute("SmartConstructionHub.Api")]
 [assembly: System.Reflection.AssemblyTitleAttribute("SmartConstructionHub.Api")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]

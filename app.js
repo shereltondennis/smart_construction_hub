@@ -812,6 +812,180 @@ function getClientProjects(clientName) {
   return projects.filter(project => project.client.trim().toLocaleLowerCase() === normalizedName);
 }
 
+function buildClientReportDocument(clientName) {
+  const clientProjects = getClientProjects(clientName);
+  const clientRecord = clientRecords.find(item => item.fullName?.trim().toLocaleLowerCase() === clientName.trim().toLocaleLowerCase());
+  const clientProject = clientProjects.find(project => project.clientPhone || project.whatsapp || project.clientEmail) || clientProjects[0] || {};
+  const phone = clientRecord?.phoneNumber || clientProject.clientPhone || '';
+  const whatsapp = clientProject.whatsapp || '';
+  const email = clientRecord?.email || clientProject.clientEmail || '';
+  const projectPaymentRecords = clientProjects.map(project => {
+    const projectPayments = new Map();
+    const addProjectPayment = payment => {
+      const key = String(payment.receiptNumber || payment.id || [
+        payment.paymentDate, payment.amount, payment.paymentMethod, payment.notes
+      ].join('|'));
+      projectPayments.set(key, payment);
+    };
+    (Array.isArray(project.payments) ? project.payments : []).forEach(addProjectPayment);
+    (Array.isArray(payments) ? payments : []).filter(payment => {
+      if (payment.projectId != null && project.databaseId != null) {
+        return String(payment.projectId) === String(project.databaseId);
+      }
+      const projectNumber = payment.project?.projectNumber;
+      if (projectNumber != null) return String(projectNumber) === String(project.id);
+      if (payment.projectId != null) return false;
+      const paymentProjectName = payment.projectName || payment.project?.name;
+      return paymentProjectName === project.name &&
+        (!payment.clientName || payment.clientName.trim().toLocaleLowerCase() === clientName.trim().toLocaleLowerCase());
+    }).forEach(addProjectPayment);
+
+    return {
+      project,
+      payments: [...projectPayments.values()].sort((left, right) =>
+        new Date(left.paymentDate || 0) - new Date(right.paymentDate || 0)
+      )
+    };
+  });
+
+  const localDateTime = value => {
+    if (!value) return 'Not recorded';
+    const date = new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString(undefined, {
+      year: 'numeric', month: 'short', day: 'numeric',
+      hour: 'numeric', minute: '2-digit', timeZoneName: 'short'
+    });
+  };
+  const reportDate = value => {
+    if (!value) return 'Not recorded';
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(String(value))
+      ? new Date(`${value}T00:00:00`)
+      : new Date(value);
+    return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString();
+  };
+  const infoRow = (label, value) => `<div class="info-row"><span>${escapeReportHtml(label)}</span><strong>${escapeReportHtml(value == null || value === '' ? 'Not recorded' : String(value))}</strong></div>`;
+  const totalContract = clientProjects.reduce((total, project) => total + (Number(project.amount) || 0), 0);
+  const totalPaid = clientProjects.reduce((total, project) => total + (Number(project.paid) || 0), 0);
+  const propertyLocation = clientRecord?.propertyLocation || [...new Set(clientProjects.map(project => project.location).filter(Boolean))].join(', ');
+  const logoUrl = new URL('logo.png', window.location.href).href;
+  const reportContent = `
+    <article class="report">
+      <header class="company-header">
+        <img src="${escapeReportHtml(logoUrl)}" alt="Smart Construction Hub logo">
+        <div><h1>SMART CONSTRUCTION HUB</h1><p>Building Your Home Up to Standard</p><small>Monrovia, Liberia · Phone: +231 888 827 060 · Email: info.smartconstructionhub@gmail.com</small></div>
+      </header>
+      <div class="report-title"><h2>CLIENT ACCOUNT REPORT</h2><p>Generated ${escapeReportHtml(localDateTime(new Date().toISOString()))}</p></div>
+      <section><h3>Client information</h3><div class="info-grid">
+        ${infoRow('Client ID', clientRecord?.id)}
+        ${infoRow('Full name', clientName)}
+        ${infoRow('Phone', phone)}
+        ${infoRow('WhatsApp', whatsapp)}
+        ${infoRow('Email', email)}
+        ${infoRow('Address', clientRecord?.address)}
+        ${infoRow('Property location', propertyLocation)}
+        ${infoRow('Notes', clientRecord?.notes)}
+      </div></section>
+      <section><h3>Account summary</h3><div class="summary-grid">
+        ${infoRow('Linked projects', clientProjects.length)}
+        ${infoRow('Total contract value', money(totalContract))}
+        ${infoRow('Total received', money(totalPaid))}
+        ${infoRow('Outstanding balance', money(Math.max(0, totalContract - totalPaid)))}
+      </div></section>
+      <section><h3>Projects and payment history</h3>
+        ${projectPaymentRecords.length ? projectPaymentRecords.map(({ project, payments: projectPayments }) => `
+          <article class="project">
+            <h4>${escapeReportHtml(project.name)} <span>${escapeReportHtml(project.id)}</span></h4>
+            <div class="info-grid">
+              ${infoRow('Type of work', project.type)}
+              ${infoRow('Status', project.status)}
+              ${infoRow('Location', project.location)}
+              ${infoRow('Contract amount', money(project.amount))}
+              ${infoRow('Amount paid', money(project.paid))}
+              ${infoRow('Balance remaining', money(Math.max(0, (Number(project.amount) || 0) - (Number(project.paid) || 0))))}
+              ${infoRow('Progress', `${Number(project.progress) || 0}%`)}
+              ${infoRow('Start date', reportDate(project.startDate))}
+              ${infoRow('Expected completion', reportDate(project.expectedCompletionDate))}
+              ${infoRow('Next payment due', reportDate(project.nextPaymentDate))}
+              ${infoRow('Next scheduled payment', project.nextPaymentAmount ? money(project.nextPaymentAmount) : 'Not scheduled')}
+            </div>
+            <h5>Payment history</h5>
+            ${projectPayments.length ? `<table><thead><tr><th>Date and time</th><th>Receipt</th><th>Amount</th><th>Method</th><th>Notes</th><th>Receipt copy</th></tr></thead><tbody>${projectPayments.map(payment => `
+              <tr><td>${escapeReportHtml(localDateTime(payment.paymentDate))}</td><td>${escapeReportHtml(payment.receiptNumber || 'Not recorded')}</td><td>${escapeReportHtml(money(payment.amount))}</td><td>${escapeReportHtml(payment.paymentMethod || 'Not recorded')}</td><td>${escapeReportHtml(payment.notes || '—')}</td><td>${escapeReportHtml(payment.receiptCopyFileName || '—')}</td></tr>
+            `).join('')}</tbody></table>` : '<p class="empty">No payments have been recorded for this project.</p>'}
+          </article>
+        `).join('') : '<p class="empty">No projects are linked to this client.</p>'}
+      </section>
+      <footer>Generated by Smart Construction Hub · Client records and payment history</footer>
+    </article>`;
+  const title = `${clientName.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-').replace(/\s+/g, ' ').trim() || 'Client'} - Client Report`;
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>${escapeReportHtml(title)}</title><style>
+    @page{size:A4;margin:14mm}
+    *{box-sizing:border-box}
+    body{margin:0;color:#18211f;font:10pt Arial,sans-serif;line-height:1.45}
+    .report{width:100%}
+    .company-header{display:flex;align-items:center;gap:16px;padding-bottom:14px;border-bottom:3px solid #2f6b5a}
+    .company-header img{width:74px;height:74px;object-fit:contain}
+    .company-header h1{margin:0;color:#234d42;font-size:19pt;letter-spacing:.5px}
+    .company-header p{margin:3px 0;color:#2f6b5a;font-weight:700}
+    .company-header small{color:#66716d;font-size:8pt}
+    .report-title{display:flex;justify-content:space-between;align-items:end;gap:16px;margin:20px 0 12px}
+    .report-title h2{margin:0;font-size:15pt}
+    .report-title p{margin:0;color:#66716d;font-size:8pt}
+    section{margin:16px 0}
+    section>h3{margin:0 0 8px;padding-bottom:5px;border-bottom:1px solid #dce5df;color:#234d42;font-size:11pt;text-transform:uppercase}
+    .info-grid,.summary-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px 18px}
+    .summary-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+    .info-row{min-width:0;display:grid;gap:2px}
+    .info-row span{color:#77817d;font-size:8pt}
+    .info-row strong{overflow-wrap:anywhere;font-size:9pt}
+    .project{margin:14px 0;padding:12px;border:1px solid #dce5df;border-radius:4px}
+    .project h4{display:flex;justify-content:space-between;gap:12px;margin:0 0 9px;color:#234d42;font-size:12pt;break-after:avoid}
+    .project h4 span{color:#77817d;font-size:9pt}
+    .project h5{margin:14px 0 6px;font-size:9pt;text-transform:uppercase;break-after:avoid}
+    table{width:100%;border-collapse:collapse;font-size:8pt}
+    thead{display:table-header-group}
+    tr{break-inside:avoid}
+    th,td{padding:6px;border:1px solid #dce5df;text-align:left;vertical-align:top;overflow-wrap:anywhere}
+    th{background:#eaf2ee;color:#234d42}
+    .empty{color:#77817d;font-size:9pt}
+    footer{margin-top:20px;padding-top:8px;border-top:1px solid #dce5df;color:#77817d;font-size:8pt}
+    @media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}
+  </style></head><body>${reportContent}</body></html>`;
+  return { title, html };
+}
+
+function downloadClientReport(clientName) {
+  const report = buildClientReportDocument(clientName);
+  const frame = document.createElement('iframe');
+  frame.id = 'client-report-print-frame';
+  frame.title = report.title;
+  frame.setAttribute('aria-hidden', 'true');
+  frame.style.cssText = 'position:fixed;right:0;bottom:0;width:1px;height:1px;border:0;opacity:0;pointer-events:none';
+  frame.onload = () => {
+    const reportWindow = frame.contentWindow;
+    if (!reportWindow) {
+      frame.remove();
+      window.alert('The client report could not be opened for printing.');
+      return;
+    }
+    reportWindow.addEventListener('afterprint', () => frame.remove(), { once: true });
+    try {
+      reportWindow.focus();
+      reportWindow.print();
+    } catch (error) {
+      frame.remove();
+      console.error('Client report could not be printed.', error);
+      window.alert(`The client report could not be printed. ${error.message}`);
+    }
+  };
+  frame.onerror = () => {
+    frame.remove();
+    window.alert('The client report could not be prepared for printing.');
+  };
+  frame.srcdoc = report.html;
+  document.body.appendChild(frame);
+}
+
 function renderClientCards() {
   const clients = new Map();
   clientRecords.forEach(client => {
@@ -886,6 +1060,7 @@ function openClientDetail(clientName) {
         <p>${escapeReportHtml(phone || 'Phone not recorded')}</p>
         <p>${escapeReportHtml(email || 'Email not recorded')}</p>
         <div class="client-contact-actions">
+          <button class="button button-primary" type="button" data-download-client="${escapeReportHtml(clientName)}">Download client report PDF</button>
           <button class="button button-ghost" type="button" data-edit-client="${escapeReportHtml(clientId || '')}" data-client-name="${escapeReportHtml(clientName)}" data-client-phone="${escapeReportHtml(phone)}" data-client-whatsapp="${escapeReportHtml(client.whatsapp || '')}" data-client-email="${escapeReportHtml(email)}" data-client-location="${escapeReportHtml(clientProjects[0]?.location || clientRecord?.propertyLocation || '')}">Edit client details</button>
           <button class="button button-ghost" type="button" data-delete-client="${escapeReportHtml(clientId || '')}" data-client-name="${escapeReportHtml(clientName)}">Delete client</button>
           ${phone ? `<a class="button button-ghost" href="tel:${escapeReportHtml(phone.replace(/[^\d+]/g, ''))}">Call client</a>` : ''}
@@ -1852,6 +2027,12 @@ document.addEventListener('click', async event => {
     } catch (error) {
       window.alert(`The worker could not be deleted. ${error.message}`);
     }
+    return;
+  }
+
+  const downloadClientButton = event.target.closest('[data-download-client]');
+  if (downloadClientButton) {
+    downloadClientReport(downloadClientButton.dataset.downloadClient);
     return;
   }
 

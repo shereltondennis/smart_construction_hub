@@ -146,3 +146,10 @@ body {
 }
 .main-content, .content-wrap { background: transparent; }
 @media (max-width: 700px) { body { background-attachment: scroll; } }
+@media(max-width:700px){
+  #modal-backdrop{overflow:hidden;padding:12px}
+  #modal-backdrop>.modal{display:flex;flex-direction:column;width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 24px);overflow:hidden}
+  #modal-backdrop #project-form{display:flex;flex:1;flex-direction:column;min-height:0}
+  #modal-backdrop #project-form .form-grid{flex:1;min-height:0;overflow-y:auto;align-content:start}
+  #modal-backdrop #project-form .form-actions{flex-shrink:0;margin-top:12px;padding:12px 0 0}
+}
