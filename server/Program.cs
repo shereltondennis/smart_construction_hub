@@ -78,13 +78,16 @@ app.MapGet("/api/health", () => Results.Ok(new { status = "ok", service = "Smart
 app.MapGet("/api/dashboard", async (ConstructionDbContext db) =>
 {
     var projects = await db.Projects.AsNoTracking().ToListAsync();
-    var paymentsThisMonth = await db.Payments.Where(x => x.PaymentDate.Month == DateTime.UtcNow.Month && x.PaymentDate.Year == DateTime.UtcNow.Year).SumAsync(x => (decimal?)x.Amount) ?? 0;
+    var now = DateTime.UtcNow;
+    var monthStart = new DateTime(now.Year, now.Month, 1);
+    var nextMonthStart = monthStart.AddMonths(1);
+    var paymentsThisMonth = await db.Payments.Where(x => x.PaymentDate >= monthStart && x.PaymentDate < nextMonthStart).SumAsync(x => (decimal?)x.Amount) ?? 0;
     var paid = await db.Payments.GroupBy(x => x.ProjectId).Select(x => new { ProjectId = x.Key, Paid = x.Sum(p => p.Amount) }).ToListAsync();
     return Results.Ok(new
     {
         ActiveProjects = projects.Count(x => x.Status != "Complete"),
         CompletedProjects = projects.Count(x => x.Status == "Complete"),
-        TotalOutstanding = projects.Sum(x => x.ContractAmount) - paid.Sum(x => x.Paid),
+        TotalOutstanding = Math.Max(0, projects.Where(x => x.Status != "Complete").Sum(x => x.ContractAmount) - paid.Sum(x => x.Paid)),
         PaymentsThisMonth = paymentsThisMonth,
         MaterialsInInventory = await db.Materials.CountAsync()
     });

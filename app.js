@@ -127,6 +127,7 @@ async function loadProjectsFromDatabase() {
   projects.forEach(project => {
     if (project.databaseId) project.paid = paidByProjectId.get(project.databaseId) || 0;
   });
+  dashboardMetrics = await apiRequest('/dashboard');
   const workerRecords = await apiRequest('/workers');
   dashboardWorkerPayments = await apiRequest('/worker-payments');
   window.setWorkerRecords?.(workerRecords);
@@ -140,7 +141,6 @@ async function loadProjectsFromDatabase() {
   }));
   const savedReceiptIds = new Set(payments.map(payment => String(payment.receiptNumber || payment.id)));
   payments.push(...legacyPayments.filter(payment => !savedReceiptIds.has(String(payment.receiptNumber || payment.id))));
-  dashboardMetrics = await apiRequest('/dashboard');
   databaseConnected = true;
 }
 
@@ -790,11 +790,11 @@ function overview() {
       <button class="button button-primary" data-view-link="projects">+ View projects <span>-></span></button>
     </div>
     <div class="dashboard-grid">
-      <div class="metric"><div class="metric-label">Active projects <span class="metric-icon">></span></div><strong>${projects.filter(project => project.status !== 'Complete').length}</strong><div class="metric-foot">Projects in progress</div></div>
-      <div class="metric metric-orange"><div class="metric-label">Total outstanding <span class="metric-icon">o</span></div><strong>${money(Number(dashboardMetrics.totalOutstanding) || 0)}</strong><div class="metric-foot">Across open projects</div></div>
-      <div class="metric metric-yellow"><div class="metric-label">Payments this month <span class="metric-icon">$</span></div><strong>${money(Number(dashboardMetrics.paymentsThisMonth) || 0)}</strong><div class="metric-foot">Client payments received</div></div>
+      <div class="metric"><div class="metric-label">Active projects <span class="metric-icon">></span></div><strong>${Number(dashboardMetrics.activeProjects ?? dashboardMetrics.ActiveProjects ?? projects.filter(project => project.status !== 'Complete').length)}</strong><div class="metric-foot">Projects in progress</div></div>
+      <div class="metric metric-orange"><div class="metric-label">Total outstanding <span class="metric-icon">o</span></div><strong>${money(Number(dashboardMetrics.totalOutstanding ?? dashboardMetrics.TotalOutstanding) || 0)}</strong><div class="metric-foot">Across open projects</div></div>
+      <div class="metric metric-yellow"><div class="metric-label">Payments this month <span class="metric-icon">$</span></div><strong>${money(Number(dashboardMetrics.paymentsThisMonth ?? dashboardMetrics.PaymentsThisMonth) || 0)}</strong><div class="metric-foot">Client payments received</div></div>
       <div class="metric"><div class="metric-label">Main balance</div><strong data-main-balance>${money(Number(window.companyBalance?.amount) || 0)}</strong><div class="metric-foot">Client receipts less worker payments</div></div>
-      <div class="metric"><div class="metric-label">Inventory items <span class="metric-icon">*</span></div><strong>${Number(dashboardMetrics.materialsInInventory) || 0}</strong><div class="metric-foot">Items currently in inventory</div></div>
+      <div class="metric"><div class="metric-label">Inventory items <span class="metric-icon">*</span></div><strong>${Number(dashboardMetrics.materialsInInventory ?? dashboardMetrics.MaterialsInInventory) || 0}</strong><div class="metric-foot">Items currently in inventory</div></div>
     </div>
     <div class="lower-grid">
       <section class="panel">
@@ -2850,6 +2850,13 @@ document.getElementById('project-form').addEventListener('submit', async event =
   }
 
   projects.push(project);
+  if (databaseConnected) {
+    try { dashboardMetrics = await apiRequest('/dashboard'); }
+    catch (error) { console.warn('Dashboard totals could not be refreshed after project creation.', error); }
+  } else {
+    dashboardMetrics.activeProjects = projects.filter(item => item.status !== 'Complete').length;
+    dashboardMetrics.totalOutstanding = projects.filter(item => item.status !== 'Complete').reduce((sum, item) => sum + Math.max(0, Number(item.amount) - (Number(item.paid) || 0)), 0);
+  }
   if (estimateDocument) {
     try {
       await saveEstimatePdf(estimateDocument);

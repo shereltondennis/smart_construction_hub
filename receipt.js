@@ -199,12 +199,24 @@ paymentForm.addEventListener('submit', async event => {
   const nextPayments = [payment, ...payments];
   payments = nextPayments;
   project.paid = paidAfter;
+  if (databaseConnected) {
+    try {
+      dashboardMetrics = await apiRequest('/dashboard');
+      window.companyBalance = await apiRequest('/company-balance');
+    } catch (error) {
+      console.warn('Dashboard totals could not be refreshed after payment.', error);
+    }
+  } else {
+    dashboardMetrics.paymentsThisMonth = (Number(dashboardMetrics.paymentsThisMonth) || 0) + amount;
+    dashboardMetrics.totalOutstanding = Math.max(0, (Number(dashboardMetrics.totalOutstanding) || 0) - amount);
+  }
   project.nextPaymentDate = payment.nextPaymentDate;
   project.nextPaymentAmount = payment.nextPaymentAmount;
   project.status = payment.nextPaymentDate && payment.nextPaymentDate <= localDateString() ? 'Pending payment' : 'In progress';
   paymentForm.reset();
   closePaymentModal();
   if (activeView === 'payments' || activeView === 'receipts') setView(activeView);
+  if (activeView === 'overview') setView('overview');
   showReceipt(payment);
 });
 paymentForm.addEventListener('reset', event => {
