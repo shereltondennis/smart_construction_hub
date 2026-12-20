@@ -89,6 +89,7 @@
           <label>Project location<input name="location" required placeholder="e.g. Paynesville, Monrovia" /></label>
           <label>Start date<input name="startDate" required type="date" /></label>
           <label>Expected end date<input name="endDate" required type="date" /></label>
+          <label class="form-wide" data-project-estimate-field>Project estimate (PDF)<input name="estimateFile" type="file" accept="application/pdf,.pdf" /><small>Optional. The estimate will be added to this project's connected files.</small></label>
           <label data-project-status-field hidden>Project status<select name="status"><option>Planning</option><option>Pending payment</option><option>In progress</option><option>Complete</option><option>On hold</option></select></label>
         </div>
         <div class="form-actions"><button type="button" class="button button-ghost" id="form-cancel">Cancel</button><button class="button button-primary" type="submit">Create project <span>→</span></button></div>

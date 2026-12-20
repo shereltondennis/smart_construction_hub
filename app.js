@@ -180,6 +180,7 @@ function openProjectForm(project = null, clientName = '') {
   form.elements.type.required = false;
   document.getElementById('custom-work-type-field').hidden = true;
   document.querySelector('[data-project-status-field]').hidden = !project;
+  document.querySelector('[data-project-estimate-field]').hidden = Boolean(project);
   document.getElementById('modal-title').textContent = project ? 'Edit project' : 'Add project';
   form.querySelector('[type="submit"]').innerHTML = project ? 'Save changes <span>→</span>' : 'Create project <span>→</span>';
   if (project) {
@@ -2793,6 +2794,16 @@ document.getElementById('project-form').addEventListener('submit', async event =
     expectedCompletionDate: String(data.get('endDate')),
     progressReports: []
   };
+  const estimateFile = form.elements.estimateFile.files[0];
+  let estimateDocument = null;
+  if (estimateFile) {
+    try {
+      estimateDocument = makeEstimatePdfRecord(project, estimateFile);
+    } catch (error) {
+      window.alert(error.message);
+      return;
+    }
+  }
   try {
     if (databaseConnected) {
       const clients = await apiRequest('/clients');
@@ -2832,6 +2843,14 @@ document.getElementById('project-form').addEventListener('submit', async event =
   }
 
   projects.push(project);
+  if (estimateDocument) {
+    try {
+      await saveEstimatePdf(estimateDocument);
+    } catch (error) {
+      console.error('Project was created, but its estimate could not be uploaded.', error);
+      window.alert(`Project created, but its estimate could not be saved. You can upload it later from the project's Connected files. ${error.message}`);
+    }
+  }
   const returnToClient = projectCreationClientName;
   projectCreationClientName = '';
   document.getElementById('modal-backdrop').hidden = true;
