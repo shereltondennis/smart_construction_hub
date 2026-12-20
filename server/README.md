@@ -48,7 +48,7 @@ The site in the parent folder uses this API for its project list and project cre
 
 The API currently has no login, so do not expose it publicly until access control is added.
 
-1. For PostgreSQL hosting, set `Database__Provider=Postgres`, `DATABASE_URL` to the provider's private PostgreSQL connection string, and `ASPNETCORE_ENVIRONMENT=Production`. The included `Dockerfile` builds the API for container hosts such as Koyeb. Keep the connection string in the host's secret/environment settings; never commit it.
+1. For PostgreSQL hosting on Render, create a Docker web service using `server/Dockerfile`. Set `Database__Provider=Postgres`, `DATABASE_URL` to the provider's private PostgreSQL connection string, `ASPNETCORE_ENVIRONMENT=Production`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY`. The container listens on Render's default port 10000. Keep connection strings and credentials in Render's environment settings; never commit them.
 2. For the existing SQL Server setup, create Azure SQL Database and an Azure App Service for .NET 10. Set `ASPNETCORE_ENVIRONMENT=Production`.
 3. Configure App Service settings (or Azure Key Vault references):
    - `ConnectionStrings__ConstructionDatabase`: Azure SQL connection string **without** a password.

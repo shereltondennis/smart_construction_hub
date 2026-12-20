@@ -8,6 +8,6 @@ RUN dotnet publish server/SmartConstructionHub.Api.csproj -c Release -o /app/pub
 FROM mcr.microsoft.com/dotnet/aspnet:10.0
 WORKDIR /app
 COPY --from=build /app/publish .
-ENV ASPNETCORE_URLS=http://0.0.0.0:8000
-EXPOSE 8000
+ENV ASPNETCORE_URLS=http://0.0.0.0:10000
+EXPOSE 10000
 ENTRYPOINT ["dotnet", "SmartConstructionHub.Api.dll"]
