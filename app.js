@@ -247,7 +247,7 @@ const defaultBusinessSettings = {
   address: '',
   currency: 'USD'
 };
-const supportedCurrencies = ['USD', 'GHS', 'LRD'];
+const supportedCurrencies = ['USD'];
 let allActivityRead = false;
 let businessSettings = { ...defaultBusinessSettings };
 
@@ -462,6 +462,22 @@ async function saveEstimatePdf(documentRecord) {
   });
 }
 
+function makeEstimatePdfRecord(project, file) {
+  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+    throw new Error('Only PDF files can be uploaded as estimate documents.');
+  }
+  return {
+    id: globalThis.crypto?.randomUUID?.() || `estimate-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    projectId: project.id,
+    projectName: project.name,
+    owner: project.client,
+    location: project.location,
+    fileName: file.name,
+    uploadedAt: new Date().toISOString(),
+    file
+  };
+}
+
 async function getEstimatePdf(id) {
   const database = await openEstimatePdfDatabase();
   return new Promise((resolve, reject) => {
@@ -540,11 +556,25 @@ async function renderEstimatePdfList(container, emptyMessage) {
   }
 }
 
+async function renderProjectFiles(projectId, container) {
+  container.innerHTML = '<div class="empty-state">Loading project files...</div>';
+  try {
+    const documents = await getEstimatePdfs();
+    const projectDocuments = documents.filter(item => item.projectId === projectId);
+    container.innerHTML = projectDocuments.length
+      ? `<div class="estimate-pdf-table-wrap"><table class="project-table full-table"><thead><tr><th>File</th><th>Uploaded</th><th></th></tr></thead><tbody>${projectDocuments.map(item => `<tr><td><button class="estimate-pdf-file-link" type="button" data-open-estimate-pdf="${escapeReportHtml(item.id)}">${escapeReportHtml(item.fileName)}</button></td><td>${new Date(item.uploadedAt).toLocaleDateString()}</td><td><button class="button button-ghost" type="button" data-open-estimate-pdf="${escapeReportHtml(item.id)}">View file</button></td></tr>`).join('')}</tbody></table></div>`
+      : '<div class="empty-state">No estimate has been uploaded for this project yet.</div>';
+  } catch (error) {
+    console.error('Project files could not be loaded.', error);
+    container.innerHTML = '<div class="empty-state">Project files could not be loaded. Try again.</div>';
+  }
+}
+
 function money(value) {
   const amount = Number(value) || 0;
   return new Intl.NumberFormat('en-US', {
     style: 'currency',
-    currency: businessSettings.currency,
+    currency: 'USD',
     minimumFractionDigits: 0,
     maximumFractionDigits: 2
   }).format(amount);
@@ -561,7 +591,7 @@ function settingsView() {
       <div>
         <div class="eyebrow">WORKSPACE</div>
         <h1>Settings</h1>
-        <p>Manage your company details and currency preference.</p>
+        <p>Manage your company details. All payments use US dollars (USD).</p>
       </div>
     </div>
     <section class="panel settings-panel">
@@ -575,10 +605,8 @@ function settingsView() {
           <label>Business phone<input name="phone" type="tel" maxlength="40" /></label>
           <label>Business address<input name="address" maxlength="300" /></label>
           <label>Currency
-            <select name="currency">
-              <option value="USD">US dollar (USD)</option>
-              <option value="GHS">Ghanaian cedi (GHS)</option>
-              <option value="LRD">Liberian dollar (LRD)</option>
+            <select name="currency" disabled>
+              <option value="USD" selected>US dollar (USD)</option>
             </select>
           </label>
         </div>
@@ -1239,7 +1267,7 @@ function openProject(id) {
   content.innerHTML = `
     <div class="view-title"><div><div class="eyebrow">${project.id}  -  ${escapeReportHtml(project.type.toUpperCase())}</div><h1>${escapeReportHtml(project.name)}</h1><p>${escapeReportHtml(project.location)}  -  Client: ${escapeReportHtml(project.client)}</p></div><div class="project-actions"><button class="button button-ghost" type="button" data-edit-project="${escapeReportHtml(project.id)}">Edit project</button><button class="button button-ghost" type="button" data-delete-project="${escapeReportHtml(project.id)}">Delete project</button><button class="button button-ghost" data-view-link="projects"><- Back to projects</button></div></div>
     <div class="dashboard-grid"><div class="metric"><div class="metric-label">Contract value</div><strong>${money(project.amount)}</strong><div class="metric-foot">Approved contract</div></div><div class="metric metric-orange">${remainingBalance > 0 ? `<button class="balance-payment-trigger" type="button" data-record-payment="${escapeReportHtml(project.id)}" aria-label="Record payment for ${escapeReportHtml(project.name)}, balance ${escapeReportHtml(money(remainingBalance))}"><span class="metric-label">Balance due</span><strong>${money(remainingBalance)}</strong><span class="metric-foot">Click to record a client payment</span></button>` : `<div class="metric-label">Balance due</div><strong>${money(0)}</strong><div class="metric-foot">Project paid in full</div>`}</div><div class="metric"><button class="metric-progress-trigger project-construction-card" type="button" aria-expanded="false" aria-controls="project-progress-stack"><span class="metric-label">Construction progress</span><strong data-project-progress>${project.progress}%</strong><span class="project-construction-report-meta">${latestProgressReport ? `Latest report${latestProgressReport.reportNo ? `  -  ${escapeReportHtml(latestProgressReport.reportNo)}` : ''}${latestProgressReportDate ? `  -  ${latestProgressReportDate}` : ''}` : 'No progress report saved yet'}</span><span class="project-construction-track" role="progressbar" aria-label="Project completion" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${project.progress}"><span style="width:${project.progress}%"></span></span><span class="project-construction-update">${escapeReportHtml(latestProgressReport?.summary || latestProgressReport?.completedWorkItems || 'Save a daily progress report to show the latest construction update here.')}</span>${latestProgressReport?.scheduleStatus ? `<span class="status ${latestProgressReport.scheduleStatus === 'Complete' ? 'status-complete' : 'status-progress'}">${escapeReportHtml(latestProgressReport.scheduleStatus)}</span>` : ''}<span class="metric-foot">Click to view progress reports</span></button></div><div class="metric metric-yellow"><button class="metric-progress-trigger" type="button" data-project-files="${escapeReportHtml(project.id)}" aria-expanded="false" aria-controls="project-files-panel"><span class="metric-label">Connected files</span><strong data-project-file-count>View files</strong><span class="metric-foot">Click to view project files</span></button></div></div>
-    <section class="panel project-files-panel" id="project-files-panel" data-project-files-panel hidden><div class="panel-header"><div><div class="eyebrow">PROJECT DOCUMENTS</div><h2>Connected files</h2><p>Files uploaded for ${escapeReportHtml(project.name)}.</p></div></div><div data-project-file-list></div></section>
+    <section class="panel project-files-panel" id="project-files-panel" data-project-files-panel hidden><div class="panel-header"><div><div class="eyebrow">PROJECT DOCUMENTS</div><h2>Connected files</h2><p>Files uploaded for ${escapeReportHtml(project.name)}.</p></div></div><form class="project-estimate-upload" data-project-estimate-upload data-project-id="${escapeReportHtml(project.id)}"><label>Project estimate PDF<input name="estimateFile" type="file" accept="application/pdf,.pdf" required /></label><button class="button button-primary" type="submit">Upload estimate</button></form><div data-project-file-list></div></section>
     ${paymentScheduleNotice}
     <div class="project-progress-stack" id="project-progress-stack" hidden><section class="panel dpr-panel">
       <div class="panel-header"><div><div class="eyebrow">FIELD REPORTING</div><h2>Daily Progress Report</h2><p>Project-linked daily record  -  <span data-report-heading-number>${reportNumber}</span></p></div><span class="status ${statusClass(reportProject.status)}" data-dpr-progress>${reportProject.progress}%</span></div>
@@ -2171,16 +2199,7 @@ document.addEventListener('click', async event => {
     panel.hidden = !isOpening;
     projectFilesButton.setAttribute('aria-expanded', String(isOpening));
     if (isOpening) {
-      list.innerHTML = '<div class="empty-state">Loading project files...</div>';
-      getEstimatePdfs().then(documents => {
-        const projectDocuments = documents.filter(item => item.projectId === projectFilesButton.dataset.projectFiles);
-        list.innerHTML = projectDocuments.length
-          ? `<div class="estimate-pdf-table-wrap"><table class="project-table full-table"><thead><tr><th>File</th><th>Uploaded</th><th></th></tr></thead><tbody>${projectDocuments.map(item => `<tr><td><button class="estimate-pdf-file-link" type="button" data-open-estimate-pdf="${escapeReportHtml(item.id)}">${escapeReportHtml(item.fileName)}</button></td><td>${new Date(item.uploadedAt).toLocaleDateString()}</td><td><button class="button button-ghost" type="button" data-open-estimate-pdf="${escapeReportHtml(item.id)}">View file</button></td></tr>`).join('')}</tbody></table></div>`
-          : '<div class="empty-state">No files have been uploaded for this project yet. Upload an estimate PDF from Estimates to add a project file.</div>';
-      }).catch(error => {
-        console.error('Project files could not be loaded.', error);
-        list.innerHTML = '<div class="empty-state">Project files could not be loaded. Try again.</div>';
-      });
+      renderProjectFiles(projectFilesButton.dataset.projectFiles, list);
     }
     return;
   }
@@ -2648,31 +2667,44 @@ estimatePdfForm.addEventListener('submit', async event => {
     window.alert('Select a project and choose an estimate PDF.');
     return;
   }
-  if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
-    window.alert('Only PDF files can be uploaded as estimate documents.');
-    estimatePdfForm.elements.file.value = '';
-    return;
-  }
-  const documentRecord = {
-    id: globalThis.crypto?.randomUUID?.() || `estimate-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-    projectId: project.id,
-    projectName: project.name,
-    owner: project.client,
-    location: project.location,
-    fileName: file.name,
-    uploadedAt: new Date().toISOString(),
-    file
-  };
   const submitButton = estimatePdfForm.querySelector('[type="submit"]');
   submitButton.disabled = true;
   try {
-    await saveEstimatePdf(documentRecord);
+    await saveEstimatePdf(makeEstimatePdfRecord(project, file));
     estimatePdfForm.reset();
     document.getElementById('estimate-pdf-modal-backdrop').hidden = true;
     if (activeView === 'estimates' || activeView === 'documents') setView(activeView);
   } catch (error) {
     console.error('Estimate PDF could not be uploaded.', error);
-    window.alert('The estimate PDF could not be saved in this browser. Check available storage and try again.');
+    window.alert(error.message || 'The estimate PDF could not be saved in this browser. Check available storage and try again.');
+  } finally {
+    submitButton.disabled = false;
+  }
+});
+
+document.addEventListener('submit', async event => {
+  const form = event.target.closest('[data-project-estimate-upload]');
+  if (!form) return;
+  event.preventDefault();
+  if (!form.reportValidity()) return;
+
+  const project = projects.find(item => item.id === form.dataset.projectId);
+  const file = form.elements.estimateFile.files[0];
+  if (!project || !file) {
+    window.alert('Choose a project estimate PDF to upload.');
+    return;
+  }
+
+  const submitButton = form.querySelector('[type="submit"]');
+  submitButton.disabled = true;
+  try {
+    await saveEstimatePdf(makeEstimatePdfRecord(project, file));
+    form.reset();
+    const list = form.closest('[data-project-files-panel]')?.querySelector('[data-project-file-list]');
+    if (list) await renderProjectFiles(project.id, list);
+  } catch (error) {
+    console.error('Project estimate could not be uploaded.', error);
+    window.alert(error.message || 'The project estimate could not be saved in this browser. Check available storage and try again.');
   } finally {
     submitButton.disabled = false;
   }
@@ -2825,7 +2857,7 @@ document.addEventListener('submit', event => {
     email: form.elements.email.value.trim(),
     phone: form.elements.phone.value.trim(),
     address: form.elements.address.value.trim(),
-    currency: form.elements.currency.value
+    currency: 'USD'
   };
 
   try {
