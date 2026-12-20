@@ -156,3 +156,9 @@ body {
   #modal-backdrop #project-form .form-grid{flex:1;min-height:0;overflow-y:auto;align-content:start}
   #modal-backdrop #project-form .form-actions{flex-shrink:0;margin-top:12px;padding:12px 0 0}
 }
+/* Keep the project form usable when conditional fields make it taller than the viewport. */
+#modal-backdrop{overflow-y:auto;align-items:center}
+#modal-backdrop>.modal{display:flex;flex-direction:column;width:min(560px,calc(100vw - 40px));max-height:calc(100vh - 40px);overflow:hidden}
+#modal-backdrop #project-form{display:flex;flex:1;flex-direction:column;min-height:0}
+#modal-backdrop #project-form .form-grid{flex:1;min-height:0;overflow-y:auto;align-content:start;padding:1px 5px 12px 1px}
+#modal-backdrop #project-form .form-actions{flex-shrink:0;margin-top:12px;padding:12px 0 0}
