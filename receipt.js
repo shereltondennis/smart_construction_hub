@@ -13,7 +13,7 @@ try {
     payments.forEach(payment => {
       const project = projects.find(item => item.id === payment.project.projectNumber);
       if (!project) return;
-      project.paid = Math.max(Number(project.paid) || 0, Number(payment.projectPaidAfter) || 0);
+      project.paid = (Number(project.paid) || 0) + (Number(payment.amount) || 0);
       if (!project.paymentScheduleRestored) {
         project.nextPaymentDate = payment.nextPaymentDate || '';
         project.nextPaymentAmount = Number(payment.nextPaymentAmount) || 0;

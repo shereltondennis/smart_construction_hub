@@ -120,6 +120,13 @@ async function loadProjectsFromDatabase() {
   if (mainBalanceNode) mainBalanceNode.textContent = money(window.companyBalance.amount);
   await apiRequest(`/workers/accrue?throughDate=${localDateString()}`, { method: 'POST' });
   const databasePayments = await apiRequest('/payments');
+  const paidByProjectId = new Map();
+  databasePayments.forEach(payment => {
+    paidByProjectId.set(payment.projectId, (paidByProjectId.get(payment.projectId) || 0) + Number(payment.amount || 0));
+  });
+  projects.forEach(project => {
+    if (project.databaseId) project.paid = paidByProjectId.get(project.databaseId) || 0;
+  });
   const workerRecords = await apiRequest('/workers');
   dashboardWorkerPayments = await apiRequest('/worker-payments');
   window.setWorkerRecords?.(workerRecords);
