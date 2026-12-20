@@ -46,16 +46,17 @@ The site in the parent folder uses this API for its project list and project cre
 
 ## Production setup
 
-The app and API no longer have a login. Every API route is reachable without an account, so use this setup only on a trusted private network unless you add access controls in front of the API.
+The API currently has no login, so do not expose it publicly until access control is added.
 
-1. Create Azure SQL Database and an Azure App Service for .NET 10. Set `ASPNETCORE_ENVIRONMENT=Production`.
-2. Configure App Service settings (or Azure Key Vault references):
+1. For PostgreSQL hosting, set `Database__Provider=Postgres`, `DATABASE_URL` to the provider's private PostgreSQL connection string, and `ASPNETCORE_ENVIRONMENT=Production`. The included `Dockerfile` builds the API for container hosts such as Koyeb. Keep the connection string in the host's secret/environment settings; never commit it.
+2. For the existing SQL Server setup, create Azure SQL Database and an Azure App Service for .NET 10. Set `ASPNETCORE_ENVIRONMENT=Production`.
+3. Configure App Service settings (or Azure Key Vault references):
    - `ConnectionStrings__ConstructionDatabase`: Azure SQL connection string **without** a password.
    - `SCH_SQL_PASSWORD`: SQL login password.
    - `Frontend__Origins__0`: exact frontend origin, such as `https://your-app.azurestaticapps.net` (no trailing slash).
-3. Set Azure SQL firewall/network rules to allow the App Service, and use a least-privilege database login. Ensure the schema is initialized using a controlled database migration/deployment step.
-4. Publish the frontend over HTTPS. Set the GitHub repository variable `SCH_API_BASE_URL` to `https://your-api-host/api`; the Pages workflow injects it before `app.js` loads. If using Azure Static Web Apps, configure the equivalent build-time API base URL in that deployment instead.
-5. Host both services over HTTPS and configure the exact frontend origin. Add a gateway, VPN, or other access control before making this API public.
+4. Set database firewall/network rules to allow the API and use a least-privilege database login. Ensure the schema is initialized using a controlled database migration/deployment step.
+5. Publish the frontend over HTTPS. Set the GitHub repository variable `SCH_API_BASE_URL` to `https://your-api-host/api`; the Pages workflow injects it before `app.js` loads.
+6. Configure the API's exact `Frontend__Origins__0` to the GitHub Pages origin and add authentication/access control before exposing it publicly.
 
 ## Main endpoints
 

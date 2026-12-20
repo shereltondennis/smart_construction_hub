@@ -1,5 +1,4 @@
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Data.SqlClient;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using System.IO;
@@ -15,29 +14,35 @@ builder.Configuration
 builder.Host.UseWindowsService();
 
 var frontendOrigins = builder.Configuration.GetSection("Frontend:Origins").Get<string[]>() ?? [];
+var supabaseUrl = builder.Configuration["Supabase:Url"] ?? Environment.GetEnvironmentVariable("SUPABASE_URL");
+var supabaseKey = builder.Configuration["Supabase:PublishableKey"] ?? Environment.GetEnvironmentVariable("SUPABASE_PUBLISHABLE_KEY");
 if (builder.Environment.IsDevelopment())
 {
     frontendOrigins = frontendOrigins.Concat(["http://localhost:5500", "http://127.0.0.1:5500", "http://localhost:8000", "http://127.0.0.1:8000", "null"]).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 }
+var databaseProvider = builder.Configuration["Database:Provider"] ?? "SqlServer";
 var databaseConnection = builder.Configuration.GetConnectionString("ConstructionDatabase")
-    ?? throw new InvalidOperationException("The ConstructionDatabase connection string is missing.");
-var useIntegratedDatabaseSecurity = builder.Configuration.GetValue<bool>("Database:UseIntegratedSecurity");
-var databasePassword = useIntegratedDatabaseSecurity ? null : Environment.GetEnvironmentVariable("SCH_SQL_PASSWORD");
-if (!useIntegratedDatabaseSecurity && string.IsNullOrWhiteSpace(databasePassword))
-{
-    throw new InvalidOperationException("Set SCH_SQL_PASSWORD or enable Database:UseIntegratedSecurity for local Windows Authentication.");
-}
-
-var connectionBuilder = new SqlConnectionStringBuilder(databaseConnection)
-{
-    IntegratedSecurity = useIntegratedDatabaseSecurity,
-    Password = databasePassword ?? string.Empty,
-    Encrypt = SqlConnectionEncryptOption.Mandatory,
-    TrustServerCertificate = builder.Environment.IsDevelopment()
-};
-
+    ?? Environment.GetEnvironmentVariable("DATABASE_URL")
+    ?? throw new InvalidOperationException("Set ConnectionStrings:ConstructionDatabase or DATABASE_URL.");
 builder.Services.AddDbContext<ConstructionDbContext>(options =>
-    options.UseSqlServer(connectionBuilder.ConnectionString));
+{
+    if (databaseProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase)) options.UseNpgsql(databaseConnection);
+    else
+    {
+        var useIntegratedDatabaseSecurity = builder.Configuration.GetValue<bool>("Database:UseIntegratedSecurity");
+        var databasePassword = useIntegratedDatabaseSecurity ? null : Environment.GetEnvironmentVariable("SCH_SQL_PASSWORD");
+        if (!useIntegratedDatabaseSecurity && string.IsNullOrWhiteSpace(databasePassword))
+            throw new InvalidOperationException("Set SCH_SQL_PASSWORD or enable Database:UseIntegratedSecurity for SQL Server.");
+        var connectionBuilder = new Microsoft.Data.SqlClient.SqlConnectionStringBuilder(databaseConnection)
+        {
+            IntegratedSecurity = useIntegratedDatabaseSecurity,
+            Password = databasePassword ?? string.Empty,
+            Encrypt = Microsoft.Data.SqlClient.SqlConnectionEncryptOption.Mandatory,
+            TrustServerCertificate = builder.Environment.IsDevelopment()
+        };
+        options.UseSqlServer(connectionBuilder.ConnectionString);
+    }
+});
 builder.Services.ConfigureHttpJsonOptions(options =>
     options.SerializerOptions.ReferenceHandler = ReferenceHandler.IgnoreCycles);
 builder.Services.AddCors(options => options.AddPolicy("Frontend", policy =>
@@ -47,6 +52,37 @@ builder.Services.AddSwaggerGen();
 
 var app = builder.Build();
 app.UseCors("Frontend");
+if (!string.IsNullOrWhiteSpace(supabaseUrl) && !string.IsNullOrWhiteSpace(supabaseKey))
+{
+    app.Use(async (context, next) =>
+    {
+        if (!context.Request.Path.StartsWithSegments("/api") || context.Request.Path.StartsWithSegments("/api/health"))
+        {
+            await next();
+            return;
+        }
+        var authorization = context.Request.Headers.Authorization.ToString();
+        if (!authorization.StartsWith("Bearer ", StringComparison.OrdinalIgnoreCase))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+        using var client = new HttpClient();
+        client.DefaultRequestHeaders.Add("apikey", supabaseKey);
+        client.DefaultRequestHeaders.Add("Authorization", authorization);
+        var validation = await client.GetAsync($"{supabaseUrl.TrimEnd('/')}/auth/v1/user");
+        if (!validation.IsSuccessStatusCode)
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            return;
+        }
+        await next();
+    });
+}
+else if (!builder.Environment.IsDevelopment())
+{
+    throw new InvalidOperationException("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY are required in production to protect the API.");
+}
 app.Use(async (context, next) =>
 {
     if (context.Request.Path.StartsWithSegments("/api") &&

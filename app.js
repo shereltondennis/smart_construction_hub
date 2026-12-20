@@ -1,5 +1,7 @@
 ﻿const API_BASE_URL = window.SCH_API_BASE_URL || 'http://localhost:5050/api';
 const API_BASE = API_BASE_URL;
+const supabaseClient = window.SCH_SUPABASE_URL && window.SCH_SUPABASE_PUBLISHABLE_KEY && window.supabase
+  ? window.supabase.createClient(window.SCH_SUPABASE_URL, window.SCH_SUPABASE_PUBLISHABLE_KEY) : null;
 let databaseConnected = false;
 let projects = [];
 let clientRecords = [];
@@ -20,9 +22,11 @@ let dashboardMetrics = { totalOutstanding: 0, paymentsThisMonth: 0, materialsInI
 const builtInProjectIds = new Set(projects.map(project => project.id));
 
 async function apiRequest(path, options = {}) {
+  const session = supabaseClient ? (await supabaseClient.auth.getSession()).data.session : null;
+  if (supabaseClient && !session) throw new Error('Sign in to access shared workspace data.');
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...options,
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) }
+    headers: { 'Content-Type': 'application/json', ...(session ? { Authorization: `Bearer ${session.access_token}` } : {}), ...(options.headers || {}) }
   });
   if (!response.ok) {
     const detail = await response.text();
@@ -2936,6 +2940,31 @@ document.addEventListener('keydown', event => {
 
 document.addEventListener('DOMContentLoaded', () => {
   applyBusinessSettings();
+  const authGate = document.getElementById('auth-gate');
+  const authForm = document.getElementById('auth-form');
+  if (supabaseClient) {
+    authGate.hidden = false;
+    authForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = authForm.querySelector('button[type="submit"]');
+      button.disabled = true;
+      try {
+        const { error } = await supabaseClient.auth.signInWithPassword({ email: authForm.elements.email.value.trim(), password: authForm.elements.password.value });
+        if (error) throw error;
+        authGate.hidden = true;
+        startWorkspace();
+      } catch (error) {
+        document.getElementById('auth-error').textContent = error.message;
+      } finally { button.disabled = false; }
+    });
+    supabaseClient.auth.getSession().then(({ data }) => { if (data.session) { authGate.hidden = true; startWorkspace(); } });
+    supabaseClient.auth.onAuthStateChange((_event, session) => { if (!session) { authGate.hidden = false; databaseConnected = false; } });
+    return;
+  }
+  startWorkspace();
+});
+
+function startWorkspace() {
   setView('overview');
   loadProjectsFromDatabase()
     .then(() => {
@@ -2950,4 +2979,4 @@ document.addEventListener('DOMContentLoaded', () => {
       }
       console.warn('Database API is unavailable; showing no sample data.', error);
     });
-});
+}

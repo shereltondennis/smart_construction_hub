@@ -21,6 +21,14 @@
   <link rel="stylesheet" href="worker.css" />
 </head>
 <body>
+  <div id="auth-gate" hidden style="position:fixed;inset:0;z-index:1000;background:#f4f6f3;display:grid;place-items:center;padding:20px">
+    <form id="auth-form" style="background:white;padding:30px;border-radius:12px;width:min(420px,100%);box-shadow:0 15px 45px #0002">
+      <div class="modal-eyebrow">SMART CONSTRUCTION HUB</div><h2>Sign in</h2><p class="modal-copy">Sign in to access your shared workspace.</p>
+      <label>Email<input name="email" type="email" autocomplete="username" required style="display:block;width:100%;margin:8px 0 16px;padding:12px" /></label>
+      <label>Password<input name="password" type="password" autocomplete="current-password" required style="display:block;width:100%;margin:8px 0 16px;padding:12px" /></label>
+      <p id="auth-error" role="alert"></p><button class="button button-primary" type="submit">Sign in</button>
+    </form>
+  </div>
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <div class="brand">
@@ -372,6 +380,7 @@
       <div class="form-actions receipt-actions"><button type="button" class="button button-ghost" id="worker-receipt-close">Done</button><button type="button" class="button button-primary" id="worker-receipt-print">Print receipt <span>↗</span></button></div>
     </section>
   </div>
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
   <script src="app.js?v=15" defer></script>
   <script src="receipt.js" defer></script>
   <script>

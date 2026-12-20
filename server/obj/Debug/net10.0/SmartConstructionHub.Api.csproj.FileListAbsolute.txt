@@ -819,3 +819,5 @@ C:\Users\USER\smart_construction_hub\server\obj\verify\runtimes\win\lib\net6.0\S
 C:\Users\USER\smart_construction_hub\server\obj\verify\runtimes\win\lib\net10.0\System.ServiceProcess.ServiceController.dll
 C:\Users\USER\smart_construction_hub\server\obj\verify\runtimes\win\lib\net6.0\System.Windows.Extensions.dll
 C:\Users\USER\smart_construction_hub\server\bin\Debug\net10.0\SmartConstructionHub.Api.exe
+C:\Users\USER\smart_construction_hub\server\bin\Debug\net10.0\Npgsql.dll
+C:\Users\USER\smart_construction_hub\server\bin\Debug\net10.0\Npgsql.EntityFrameworkCore.PostgreSQL.dll

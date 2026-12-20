@@ -8,6 +8,17 @@ public static class DatabaseInitializer
     public static async Task InitializeAsync(ConstructionDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
+        if (db.Database.IsNpgsql())
+        {
+            if (!await db.CompanyBalances.AnyAsync())
+            {
+                var received = await db.Payments.SumAsync(payment => (decimal?)payment.Amount) ?? 0;
+                var paidToWorkers = await db.WorkerPayments.SumAsync(payment => (decimal?)payment.Amount) ?? 0;
+                db.CompanyBalances.Add(new CompanyBalance { Id = 1, Amount = received - paidToWorkers });
+                await db.SaveChangesAsync();
+            }
+            return;
+        }
         await db.Database.ExecuteSqlRawAsync("IF COL_LENGTH('ProjectWorkers', 'Position') IS NULL ALTER TABLE ProjectWorkers ADD Position NVARCHAR(120) NULL;");
         await db.Database.ExecuteSqlRawAsync("IF COL_LENGTH('Payments', 'ReceiptCopyFileName') IS NULL ALTER TABLE Payments ADD ReceiptCopyFileName NVARCHAR(260) NULL;");
         await db.Database.ExecuteSqlRawAsync("IF COL_LENGTH('Payments', 'ReceiptCopyContentType') IS NULL ALTER TABLE Payments ADD ReceiptCopyContentType NVARCHAR(100) NULL;");
