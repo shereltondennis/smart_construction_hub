@@ -176,6 +176,21 @@ public class CompanyBalance
     public decimal Amount { get; set; }
 }
 
+public class WorkspaceSetting
+{
+    public int Id { get; set; }
+    public string Key { get; set; } = "";
+    public string Value { get; set; } = "";
+}
+
+public class ProgressReportRecord
+{
+    public int Id { get; set; }
+    public string ProjectNumber { get; set; } = "";
+    public string ReportNumber { get; set; } = "";
+    public string Data { get; set; } = "{}";
+}
+
 public class ProjectDocument
 {
     public int Id { get; set; }

@@ -1,6 +1,6 @@
 # Smart Construction Hub API
 
-ASP.NET Core 10 Web API backed by SQL Server and Entity Framework Core.
+ASP.NET Core 10 Web API backed by SQL Server or PostgreSQL and Entity Framework Core.
 
 ## Prerequisites
 
@@ -46,17 +46,48 @@ The site in the parent folder uses this API for its project list and project cre
 
 ## Production setup
 
-The API currently has no login, so do not expose it publicly until access control is added.
+The API validates Supabase Auth bearer tokens when `SUPABASE_URL` and `SUPABASE_PUBLISHABLE_KEY` are configured. Production startup requires these settings.
 
-1. For PostgreSQL hosting on Render, create a Docker web service using `server/Dockerfile`. Set `Database__Provider=Postgres`, `DATABASE_URL` to the provider's private PostgreSQL connection string, `ASPNETCORE_ENVIRONMENT=Production`, `SUPABASE_URL`, and `SUPABASE_PUBLISHABLE_KEY`. The container listens on Render's default port 10000. Keep connection strings and credentials in Render's environment settings; never commit them.
-2. For the existing SQL Server setup, create Azure SQL Database and an Azure App Service for .NET 10. Set `ASPNETCORE_ENVIRONMENT=Production`.
-3. Configure App Service settings (or Azure Key Vault references):
+### Neon PostgreSQL
+
+The repository is linked to the Neon project `green-surf-63449425`. Local development loads `DATABASE_URL` and `NEON_BRANCH_ID` from `.env.local`.
+
+1. Run `neon env pull` to refresh branch credentials.
+2. Start the API from PowerShell:
+   ```powershell
+   .\server\start-local-api.ps1
+   ```
+3. Set the production host variables:
+   - `Database__Provider=Postgres`
+   - `DATABASE_URL`: the Neon pooled PostgreSQL URI
+   - `ASPNETCORE_ENVIRONMENT=Production`
+   - `SUPABASE_URL`: the project URL
+   - `SUPABASE_PUBLISHABLE_KEY`: the project's publishable key
+   - `Frontend__Origins__0`: the exact HTTPS origin of the frontend
+
+The API creates its tables in the linked branch on first start. Never commit `.env.local` or database credentials.
+
+### Supabase Free (PostgreSQL alternative)
+
+1. Create a Supabase project on the Free plan. Its database has a 500 MB limit, may pause after a week of inactivity, and does not include downloadable automatic backups. See [current Supabase plan details](https://supabase.com/pricing).
+2. In the project dashboard, open **Connect** and copy the **Session pooler** connection URI. The session pooler is reachable over IPv4, which is suitable for many hosted API services. Set these API environment variables:
+   - `Database__Provider=Postgres`
+   - `DATABASE_URL`: the copied PostgreSQL URI (keep it secret)
+   - `ASPNETCORE_ENVIRONMENT=Production`
+   - `SUPABASE_URL`: the project URL
+   - `SUPABASE_PUBLISHABLE_KEY`: the project's publishable key
+   - `Frontend__Origins__0`: the exact HTTPS origin of the frontend, without a trailing slash
+3. Deploy the API separately as a Docker web service using `server/Dockerfile`; the container listens on port 10000. The API creates its tables on first start. The first start creates an empty database and does not copy records from a local SQL Server database. Keep database credentials in the API host's secret environment settings; never commit them.
+4. For GitHub Pages, set the repository variables `SCH_API_BASE_URL` (for example, `https://your-api-host/api`), `SCH_SUPABASE_URL`, and `SCH_SUPABASE_PUBLISHABLE_KEY`. The publishable key is intended for frontend use; never put the database password or a Supabase secret/service-role key in these variables.
+
+### Azure SQL
+
+1. Create an Azure SQL Database and an Azure App Service for .NET 10. Set `ASPNETCORE_ENVIRONMENT=Production`.
+2. Configure App Service settings (or Azure Key Vault references):
    - `ConnectionStrings__ConstructionDatabase`: Azure SQL connection string **without** a password.
    - `SCH_SQL_PASSWORD`: SQL login password.
    - `Frontend__Origins__0`: exact frontend origin, such as `https://your-app.azurestaticapps.net` (no trailing slash).
-4. Set database firewall/network rules to allow the API and use a least-privilege database login. Ensure the schema is initialized using a controlled database migration/deployment step.
-5. Publish the frontend over HTTPS. Set the GitHub repository variable `SCH_API_BASE_URL` to `https://your-api-host/api`; the Pages workflow injects it before `app.js` loads.
-6. Configure the API's exact `Frontend__Origins__0` to the GitHub Pages origin and add authentication/access control before exposing it publicly.
+3. Set database firewall/network rules to allow the API and use a least-privilege database login.
 
 ## Main endpoints
 

@@ -6,6 +6,8 @@ using System.Text.Json.Serialization;
 using SmartConstructionHub.Api.Data;
 using SmartConstructionHub.Api.Models;
 
+LoadDotEnv();
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Configuration
     .SetBasePath(AppContext.BaseDirectory)
@@ -21,12 +23,17 @@ if (builder.Environment.IsDevelopment())
     frontendOrigins = frontendOrigins.Concat(["http://localhost:5500", "http://127.0.0.1:5500", "http://localhost:8000", "http://127.0.0.1:8000", "null"]).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
 }
 var databaseProvider = builder.Configuration["Database:Provider"] ?? "SqlServer";
-var databaseConnection = builder.Configuration.GetConnectionString("ConstructionDatabase")
-    ?? Environment.GetEnvironmentVariable("DATABASE_URL")
-    ?? throw new InvalidOperationException("Set ConnectionStrings:ConstructionDatabase or DATABASE_URL.");
+var databaseUrl = Environment.GetEnvironmentVariable("DATABASE_URL");
+var databaseConnection = databaseProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase)
+    ? databaseUrl ?? builder.Configuration.GetConnectionString("ConstructionDatabase")
+    : builder.Configuration.GetConnectionString("ConstructionDatabase") ?? databaseUrl;
+if (string.IsNullOrWhiteSpace(databaseConnection))
+{
+    throw new InvalidOperationException("Set ConnectionStrings:ConstructionDatabase or DATABASE_URL.");
+}
 builder.Services.AddDbContext<ConstructionDbContext>(options =>
 {
-    if (databaseProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase)) options.UseNpgsql(databaseConnection);
+    if (databaseProvider.Equals("Postgres", StringComparison.OrdinalIgnoreCase)) options.UseNpgsql(ToNpgsqlConnectionString(databaseConnection));
     else
     {
         var useIntegratedDatabaseSecurity = builder.Configuration.GetValue<bool>("Database:UseIntegratedSecurity");
@@ -115,7 +122,7 @@ app.MapGet("/api/dashboard", async (ConstructionDbContext db) =>
 {
     var projects = await db.Projects.AsNoTracking().ToListAsync();
     var now = DateTime.UtcNow;
-    var monthStart = new DateTime(now.Year, now.Month, 1);
+    var monthStart = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc);
     var nextMonthStart = monthStart.AddMonths(1);
     var paymentsThisMonth = await db.Payments.Where(x => x.PaymentDate >= monthStart && x.PaymentDate < nextMonthStart).SumAsync(x => (decimal?)x.Amount) ?? 0;
     var paid = await db.Payments.GroupBy(x => x.ProjectId).Select(x => new { ProjectId = x.Key, Paid = x.Sum(p => p.Amount) }).ToListAsync();
@@ -132,6 +139,34 @@ app.MapGet("/api/company-balance", async (ConstructionDbContext db) =>
 {
     var balance = await db.CompanyBalances.AsNoTracking().SingleAsync(item => item.Id == 1);
     return Results.Ok(new { amount = balance.Amount });
+});
+app.MapGet("/api/settings/{key}", async (string key, ConstructionDbContext db) =>
+{
+    var setting = await db.WorkspaceSettings.AsNoTracking().SingleOrDefaultAsync(item => item.Key == key);
+    return setting is null ? Results.NotFound() : Results.Content(setting.Value, "application/json");
+});
+app.MapPut("/api/settings/{key}", async (string key, System.Text.Json.JsonElement value, ConstructionDbContext db) =>
+{
+    var setting = await db.WorkspaceSettings.SingleOrDefaultAsync(item => item.Key == key);
+    if (setting is null) db.WorkspaceSettings.Add(new WorkspaceSetting { Key = key, Value = value.GetRawText() });
+    else setting.Value = value.GetRawText();
+    await db.SaveChangesAsync();
+    return Results.Ok(value);
+});
+app.MapGet("/api/projects/{projectNumber}/progress-reports", async (string projectNumber, ConstructionDbContext db) =>
+{
+    var records = await db.ProgressReports.AsNoTracking().Where(item => item.ProjectNumber == projectNumber).OrderBy(item => item.Id).Select(item => item.Data).ToListAsync();
+    return Results.Ok(records.Select(data => System.Text.Json.JsonSerializer.Deserialize<System.Text.Json.JsonElement>(data)).ToList());
+});
+app.MapPost("/api/projects/{projectNumber}/progress-reports", async (string projectNumber, System.Text.Json.JsonElement report, ConstructionDbContext db) =>
+{
+    var reportNumber = report.TryGetProperty("reportNo", out var reportNo) ? reportNo.GetString() : null;
+    if (string.IsNullOrWhiteSpace(reportNumber)) return Results.BadRequest(new { message = "A report number is required." });
+    var existing = await db.ProgressReports.SingleOrDefaultAsync(item => item.ProjectNumber == projectNumber && item.ReportNumber == reportNumber);
+    if (existing is null) db.ProgressReports.Add(new ProgressReportRecord { ProjectNumber = projectNumber, ReportNumber = reportNumber, Data = report.GetRawText() });
+    else existing.Data = report.GetRawText();
+    await db.SaveChangesAsync();
+    return Results.Ok(report);
 });
 
 app.MapGet("/api/clients", async (ConstructionDbContext db) => await db.Clients.AsNoTracking().Include(x => x.Projects).ToListAsync());
@@ -240,7 +275,7 @@ app.MapPost("/api/payments", async (Payment payment, ConstructionDbContext db) =
         return Results.BadRequest(new { message = "The selected project could not be found." });
     }
 
-    payment.PaymentDate = payment.PaymentDate == default ? DateTime.UtcNow : payment.PaymentDate;
+    payment.PaymentDate = NormalizeUtc(payment.PaymentDate);
     var companyBalance = await db.CompanyBalances.SingleAsync(item => item.Id == 1);
     payment.MainBalanceBefore = companyBalance.Amount;
     companyBalance.Amount += payment.Amount;
@@ -505,7 +540,7 @@ app.MapPost("/api/worker-payments", async (WorkerPayment payment, ConstructionDb
         return Results.BadRequest(new { message = "The selected worker or project could not be found." });
     }
 
-    payment.PaymentDate = payment.PaymentDate == default ? DateTime.UtcNow : payment.PaymentDate;
+    payment.PaymentDate = NormalizeUtc(payment.PaymentDate);
     payment.ReceiptNumber = string.IsNullOrWhiteSpace(payment.ReceiptNumber) ? $"WRC-{DateTime.UtcNow:yyyyMMddHHmmssfff}" : payment.ReceiptNumber;
     var companyBalance = await db.CompanyBalances.SingleAsync(item => item.Id == 1);
     payment.WorkerBalanceBefore = worker.AmountOwed;
@@ -578,3 +613,77 @@ app.MapPost("/api/project-workers", async (ProjectWorker assignment, Constructio
 });
 
 app.Run();
+
+static string ToNpgsqlConnectionString(string connectionString)
+{
+    if (!Uri.TryCreate(connectionString, UriKind.Absolute, out var uri) ||
+        (uri.Scheme != "postgres" && uri.Scheme != "postgresql"))
+    {
+        return connectionString;
+    }
+
+    var userInfo = uri.UserInfo;
+    var separator = userInfo.IndexOf(':');
+    if (separator <= 0 || string.IsNullOrWhiteSpace(uri.Host) || string.IsNullOrWhiteSpace(uri.AbsolutePath.Trim('/')))
+    {
+        throw new InvalidOperationException("DATABASE_URL must include a PostgreSQL host, database, username, and password.");
+    }
+
+    return new Npgsql.NpgsqlConnectionStringBuilder
+    {
+        Host = uri.Host,
+        Port = uri.IsDefaultPort ? 5432 : uri.Port,
+        Database = Uri.UnescapeDataString(uri.AbsolutePath.Trim('/')),
+        Username = Uri.UnescapeDataString(userInfo[..separator]),
+        Password = Uri.UnescapeDataString(userInfo[(separator + 1)..]),
+        SslMode = Npgsql.SslMode.Require
+    }.ConnectionString;
+}
+
+static DateTime NormalizeUtc(DateTime value)
+{
+    if (value == default) return DateTime.UtcNow;
+    return value.Kind switch
+    {
+        DateTimeKind.Utc => value,
+        DateTimeKind.Local => value.ToUniversalTime(),
+        _ => DateTime.SpecifyKind(value, DateTimeKind.Utc)
+    };
+}
+
+static void LoadDotEnv()
+{
+    var directories = new[]
+    {
+        Directory.GetCurrentDirectory(),
+        AppContext.BaseDirectory
+    };
+
+    foreach (var startDirectory in directories)
+    {
+        var directory = new DirectoryInfo(startDirectory);
+        while (directory is not null)
+        {
+            var envFile = Path.Combine(directory.FullName, ".env.local");
+            if (File.Exists(envFile))
+            {
+                foreach (var rawLine in File.ReadLines(envFile))
+                {
+                    var line = rawLine.Trim();
+                    if (line.Length == 0 || line.StartsWith('#')) continue;
+                    var separator = line.IndexOf('=');
+                    if (separator <= 0) continue;
+                    var key = line[..separator].Trim();
+                    var value = line[(separator + 1)..].Trim().Trim('"');
+                    if (!string.IsNullOrWhiteSpace(key) &&
+                        Environment.GetEnvironmentVariable(key) is null)
+                    {
+                        Environment.SetEnvironmentVariable(key, value);
+                    }
+                }
+                return;
+            }
+            directory = directory.Parent;
+        }
+    }
+}

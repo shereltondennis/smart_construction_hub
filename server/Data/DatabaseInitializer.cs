@@ -8,6 +8,11 @@ public static class DatabaseInitializer
     public static async Task InitializeAsync(ConstructionDbContext db)
     {
         await db.Database.EnsureCreatedAsync();
+        if (db.Database.IsSqlServer())
+        {
+            await db.Database.ExecuteSqlRawAsync("IF OBJECT_ID('WorkspaceSettings', 'U') IS NULL CREATE TABLE WorkspaceSettings (Id INT IDENTITY PRIMARY KEY, [Key] NVARCHAR(120) NOT NULL UNIQUE, [Value] NVARCHAR(MAX) NOT NULL);");
+            await db.Database.ExecuteSqlRawAsync("IF OBJECT_ID('ProgressReports', 'U') IS NULL CREATE TABLE ProgressReports (Id INT IDENTITY PRIMARY KEY, ProjectNumber NVARCHAR(80) NOT NULL, ReportNumber NVARCHAR(120) NOT NULL, Data NVARCHAR(MAX) NOT NULL, CONSTRAINT UQ_ProgressReports_Project_Report UNIQUE (ProjectNumber, ReportNumber));");
+        }
         if (db.Database.IsNpgsql())
         {
             if (!await db.CompanyBalances.AnyAsync())

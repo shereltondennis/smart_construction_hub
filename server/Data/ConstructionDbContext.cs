@@ -17,6 +17,8 @@ public class ConstructionDbContext(DbContextOptions<ConstructionDbContext> optio
     public DbSet<ProjectWorker> ProjectWorkers => Set<ProjectWorker>();
     public DbSet<WorkerPayment> WorkerPayments => Set<WorkerPayment>();
     public DbSet<CompanyBalance> CompanyBalances => Set<CompanyBalance>();
+    public DbSet<WorkspaceSetting> WorkspaceSettings => Set<WorkspaceSetting>();
+    public DbSet<ProgressReportRecord> ProgressReports => Set<ProgressReportRecord>();
     public DbSet<ProjectDocument> Documents => Set<ProjectDocument>();
     public DbSet<ProjectPhoto> Photos => Set<ProjectPhoto>();
 
@@ -49,6 +51,8 @@ public class ConstructionDbContext(DbContextOptions<ConstructionDbContext> optio
         modelBuilder.Entity<WorkerPayment>().Property(x => x.MainBalanceAfter).HasPrecision(18, 2);
         modelBuilder.Entity<CompanyBalance>().Property(x => x.Amount).HasPrecision(18, 2);
         modelBuilder.Entity<WorkerPayment>().HasIndex(x => x.ReceiptNumber).IsUnique();
+        modelBuilder.Entity<WorkspaceSetting>().HasIndex(x => x.Key).IsUnique();
+        modelBuilder.Entity<ProgressReportRecord>().HasIndex(x => new { x.ProjectNumber, x.ReportNumber }).IsUnique();
         modelBuilder.Entity<Project>().HasOne(x => x.Client).WithMany(x => x.Projects).HasForeignKey(x => x.ClientId).OnDelete(DeleteBehavior.Restrict);
         modelBuilder.Entity<Estimate>().HasMany(x => x.Items).WithOne(x => x.Estimate).HasForeignKey(x => x.EstimateId).OnDelete(DeleteBehavior.Cascade);
     }

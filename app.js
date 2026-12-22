@@ -37,7 +37,9 @@ async function apiRequest(path, options = {}) {
     } catch (error) {
       if (!(error instanceof SyntaxError)) throw error;
     }
-    throw new Error(message);
+    const error = new Error(message);
+    error.status = response.status;
+    throw error;
   }
   return response.status === 204 ? null : response.json();
 }
@@ -135,6 +137,16 @@ async function loadProjectsFromDatabase() {
   const workerRecords = await apiRequest('/workers');
   dashboardWorkerPayments = await apiRequest('/worker-payments');
   window.setWorkerRecords?.(workerRecords);
+  const sharedReports = await Promise.all(projects.filter(project => project.databaseId).map(async project => [project.id, await apiRequest(`/projects/${encodeURIComponent(project.id)}/progress-reports`)]));
+  sharedReports.forEach(([projectId, reports]) => {
+    const project = projects.find(item => item.id === projectId);
+    if (project && Array.isArray(reports)) project.progressReports = reports;
+  });
+  projects.forEach(project => {
+    const latestReport = getProjectReports(project).at(-1);
+    if (latestReport) { project.progress = latestReport.percent; project.status = project.progress >= 100 ? 'Complete' : 'In progress'; }
+  });
+  try { businessSettings = { ...defaultBusinessSettings, ...await apiRequest('/settings/business') }; } catch (error) { if (error.status !== 404) console.warn('Shared business settings could not be loaded.', error); }
   const legacyPayments = Array.isArray(payments) ? payments : [];
   payments = databasePayments.map(payment => ({
     ...payment,
@@ -1488,7 +1500,7 @@ function resizeProgressPhoto(file, caption) {
 
 function persistProjectProgressReports() {
   const savedReports = Object.fromEntries(projects.map(project => [project.id, (project.progressReports || []).filter(report => report.reportNo)]));
-  localStorage.setItem(progressStorageKey, JSON.stringify(savedReports));
+  if (!databaseConnected) localStorage.setItem(progressStorageKey, JSON.stringify(savedReports));
 }
 
 function persistProjectContacts() {
@@ -1528,6 +1540,10 @@ async function saveProgressReport(form, project, photos, shouldShare, shareWindo
   project.progressReports.push(report);
   project.progress = report.percent;
   project.status = project.progress >= 100 ? 'Complete' : 'In progress';
+  if (databaseConnected && project.databaseId) {
+    try { await apiRequest(`/projects/${encodeURIComponent(project.id)}/progress-reports`, { method: 'POST', body: JSON.stringify(report) }); }
+    catch (error) { project.progressReports.pop(); shareWindow?.close(); window.alert(`The progress report could not be synced: ${error.message}`); return; }
+  }
   try {
     persistProjectProgressReports();
   } catch (error) {
@@ -2898,7 +2914,8 @@ document.addEventListener('submit', event => {
   };
 
   try {
-    localStorage.setItem(businessSettingsStorageKey, JSON.stringify(updatedSettings));
+    if (databaseConnected) await apiRequest('/settings/business', { method: 'PUT', body: JSON.stringify(updatedSettings) });
+    else localStorage.setItem(businessSettingsStorageKey, JSON.stringify(updatedSettings));
   } catch (error) {
     console.error('Business settings could not be saved.', error);
     window.alert('Settings could not be saved in this browser. Check available storage and try again.');
@@ -2908,7 +2925,7 @@ document.addEventListener('submit', event => {
   businessSettings = updatedSettings;
   applyBusinessSettings();
   setView(activeView);
-  document.querySelector('.settings-save-status').textContent = 'Settings saved on this device.';
+  document.querySelector('.settings-save-status').textContent = databaseConnected ? 'Settings saved to shared workspace.' : 'Settings saved on this device.';
 });
 
 document.addEventListener('keydown', event => {
@@ -2979,4 +2996,14 @@ function startWorkspace() {
       }
       console.warn('Database API is unavailable; showing no sample data.', error);
     });
+  if (window.workspaceRefreshTimer) clearInterval(window.workspaceRefreshTimer);
+  window.workspaceRefreshTimer = setInterval(async () => {
+    if (!databaseConnected || document.visibilityState === 'hidden') return;
+    try {
+      const currentView = activeView;
+      await loadProjectsFromDatabase();
+      applyBusinessSettings();
+      setView(currentView);
+    } catch (error) { console.warn('Shared workspace refresh failed.', error); }
+  }, 5000);
 }
